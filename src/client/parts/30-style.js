@@ -143,7 +143,10 @@ function injectStyle() {
    —— 全部颜色走宿主 settings-card 令牌；字号下限 11px。
    ============================================================ */
 .${NS}-c,
-.${NS}-c-vars {
+.${NS}-c-vars,
+/* portal 到 body 的弹窗用这个类：这些 --c-* 别名是按 DOM 作用域定义的，
+   浮层挂在 body 下拿不到，写 var(--c-…) 会整条声明失效（圆角/边框直接没了）。 */
+.${NS}-c-scope {
   --c-card: var(--dsw-alias-settings-card-fill, var(--dsw-alias-bg-layer-1));
   --c-stroke: var(--dsw-alias-settings-card-stroke, var(--dsw-alias-border-l1));
   --c-l1: var(--dsw-alias-label-primary);
@@ -162,6 +165,10 @@ function injectStyle() {
   --c-r-lg: var(--dsw-radius-lg, 12px);
   --c-r-md: var(--dsw-radius-md, 8px);
   --c-r-sm: var(--dsw-radius-sm, 6px);
+}
+/* 只在 .c / .c-vars 上的布局约束（浮层不能继承 100% 高度） */
+.${NS}-c,
+.${NS}-c-vars {
   height: 100%;
   min-height: 0;
   display: flex;
@@ -171,8 +178,13 @@ function injectStyle() {
   font-size: 13px;
   line-height: 20px;
 }
-.${NS}-c *, .${NS}-c *::before, .${NS}-c *::after { box-sizing: border-box; }
-.${NS}-c .num { font-variant-numeric: tabular-nums; }
+.${NS}-c *,
+.${NS}-c-scope *,
+.${NS}-c *::before,
+.${NS}-c-scope *::before,
+.${NS}-c *::after,
+.${NS}-c-scope *::after { box-sizing: border-box; }
+.${NS}-c .num, .${NS}-c-scope .num { font-variant-numeric: tabular-nums; }
 
 /* 页面滚动容器 */
 .${NS}-c-page {
@@ -461,26 +473,32 @@ function injectStyle() {
 .${NS}-c-memfoot .grow { flex: 1; }
 
 /* ---------- 记忆全量弹窗 ---------- */
+/* 与运行详情弹窗同一套分层语言：layer3 + 宿主阴影令牌、不加外框。
+   上一版三处偏离：手写 0 24px 64px/.55 的阴影（比 --dsw-shadow-lv3 浓约 7 倍）、
+   拿 settings-card-stroke（=border-l4，20% 白）当外框、头/工具栏/底部三条通栏细线。
+   三者叠在一起就是一块压上去的硬板子。 */
 .${NS}-c-mm-back {
   position: fixed; inset: 0; z-index: 10000;
-  background: rgba(0,0,0,.6);
+  background: rgba(0,0,0,.45);
   display: flex; align-items: center; justify-content: center;
   padding: 24px; font-family: ${FONT};
+  color: var(--c-l1);
 }
 .${NS}-c-mm {
   width: 100%; max-width: 620px; max-height: min(78vh, 720px);
   display: flex; flex-direction: column; overflow: hidden;
-  border: 0.5px solid var(--c-stroke, var(--dsw-alias-border-l2));
   border-radius: var(--c-r-lg);
   background: var(--c-layer3, var(--dsw-alias-bg-layer-3, #242429));
-  box-shadow: 0 24px 64px rgba(0,0,0,.55);
+  box-shadow: var(--dsw-shadow-lv3, 0 12px 32px rgba(0,0,0,.18));
 }
 .${NS}-c-mm-head {
   flex: none; display: flex; align-items: center; gap: 10px;
-  padding: 14px 18px; border-bottom: 0.5px solid var(--c-stroke);
+  padding: 16px 18px 6px;
 }
 .${NS}-c-mm-head .t { font-size: 15px; font-weight: 600; color: var(--c-l1); }
-.${NS}-c-mm-head .c { font-size: 12px; color: var(--c-l3); }
+.${NS}-c-mm-head .c {
+  font-size: 12px; color: var(--c-l3); font-variant-numeric: tabular-nums;
+}
 .${NS}-c-mm-x {
   margin-left: auto; width: 26px; height: 26px; border-radius: var(--c-r-md);
   border: none; background: transparent; color: var(--c-l3);
@@ -491,40 +509,77 @@ function injectStyle() {
 
 .${NS}-c-mm-tools {
   flex: none; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
-  padding: 12px 18px; border-bottom: 0.5px solid var(--c-stroke);
+  padding: 8px 18px 12px;
 }
+/* 输入框不再用 --c-card（layer2，比弹窗的 layer3 更暗，像凹洞）：
+   透明底 + border-l2 描边，聚焦才提亮。 */
 .${NS}-c-mm-search {
   flex: 1; min-width: 180px; height: 30px; border-radius: var(--c-r-md);
-  border: 0.5px solid var(--c-stroke); background: var(--c-card);
+  border: 1px solid var(--c-l2b); background: transparent;
   color: var(--c-l1); font-size: 12px; padding: 0 10px; outline: none;
-  font-family: inherit;
+  font-family: inherit; transition: border-color .15s ease;
 }
-.${NS}-c-mm-search::placeholder { color: var(--c-l4); }
+.${NS}-c-mm-search::placeholder { color: var(--c-l3); }
 .${NS}-c-mm-search:focus { border-color: var(--c-l3); }
 .${NS}-c-mm-chip {
   height: 26px; padding: 0 11px; border-radius: 999px;
-  border: 0.5px solid var(--c-stroke); background: transparent;
+  border: 1px solid var(--c-l2b); background: transparent;
   color: var(--c-l2); font-size: 11px; font-weight: 500;
   display: inline-flex; align-items: center; gap: 5px;
   cursor: pointer; font-family: inherit;
+  transition: background .15s ease, border-color .15s ease, color .15s ease;
 }
 .${NS}-c-mm-chip:hover { background: var(--c-hover); }
-.${NS}-c-mm-chip.on { background: var(--c-layer3); color: var(--c-l1); }
+/* ⚠️ 选中态不能再用 --c-layer3：那是弹窗自己的底色，改了等于没改。 */
+.${NS}-c-mm-chip.on {
+  background: color-mix(in srgb, var(--c-brand) 16%, transparent);
+  border-color: color-mix(in srgb, var(--c-brand) 34%, transparent);
+  color: var(--c-l1);
+}
 .${NS}-c-mm-chip .n { color: var(--c-l3); font-variant-numeric: tabular-nums; }
 .${NS}-c-mm-chip.on .n { color: var(--c-l2); }
 
+/* 列表：外层负责顶部渐隐（滚起来才出现），内层负责滚动。
+   卡片版有底部渐隐、弹窗没有——滚到一半首行被切掉，时间列直接消失。 */
+.${NS}-c-mm-listwrap {
+  position: relative; flex: 1 1 auto; min-height: 0;
+  display: flex; flex-direction: column;
+}
+.${NS}-c-mm-listwrap::before {
+  content: ""; position: absolute; left: 0; right: 0; top: 0; height: 18px; z-index: 1;
+  pointer-events: none; opacity: 0; transition: opacity .18s;
+  background: linear-gradient(180deg, var(--c-layer3), transparent);
+}
+.${NS}-c-mm-listwrap.scrolled::before { opacity: 1; }
+.${NS}-c-mm-listwrap::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 24px; z-index: 1;
+  pointer-events: none; opacity: 1; transition: opacity .18s;
+  background: linear-gradient(0deg, var(--c-layer3), transparent);
+}
+.${NS}-c-mm-listwrap.at-bottom::after { opacity: 0; }
 .${NS}-c-mm-list {
   flex: 1 1 auto; min-height: 0; overflow-y: auto;
-  padding: 4px 18px 12px;
+  padding: 0 18px 6px;
 }
 .${NS}-c-mm-list::-webkit-scrollbar { width: 8px; }
 .${NS}-c-mm-list::-webkit-scrollbar-thumb { background: rgba(255,255,255,.14); border-radius: 8px; }
+
+/* 行：去掉分隔线——23 行通栏横线就是"表格/日志"感的来源。
+   改用圆点 + 时间栏当时间轴，悬停整行高亮。 */
+.${NS}-c-mm-list .${NS}-c-mem {
+  padding: 11px 10px; margin: 0 -10px; border-radius: var(--c-r-sm);
+  border-top: 0;
+}
+.${NS}-c-mm-list .${NS}-c-mem:hover { background: var(--c-hover); }
+/* 卡片里 .c-mem p 的 color:l1 权重更高，会把正文压成纯白；
+   弹窗里 23 行全是 l1 就是一面文字墙，这里拉回 l2。 */
+.${NS}-c-mm-list .${NS}-c-mem-text { color: var(--c-l2); }
 
 .${NS}-c-mm-empty { padding: 28px 8px; text-align: center; font-size: 12px; color: var(--c-l3); }
 
 .${NS}-c-mm-foot {
   flex: none; display: flex; align-items: center; gap: 8px;
-  padding: 10px 18px; border-top: 0.5px solid var(--c-stroke);
+  padding: 11px 18px 13px; border-top: 1px solid var(--c-l2b);
   font-size: 11px; color: var(--c-l3);
 }
 .${NS}-c-mm-foot .grow { flex: 1; }

@@ -5,33 +5,34 @@
    ============================================================ */
 
 :root {
-  /* 底色 */
-  --dsw-alias-bg-base: #101012;
-  --dsw-alias-bg-layer-1: #161619;
-  --dsw-alias-bg-layer-2: #1c1c20;
-  --dsw-alias-bg-layer-3: #242429;
+  /* 底色（宿主深色主题实际值：bluish-950 / 875 / 850 / 800） */
+  --dsw-alias-bg-base: #151517;
+  --dsw-alias-bg-layer-1: #232324;
+  --dsw-alias-bg-layer-2: #2c2c2e;
+  --dsw-alias-bg-layer-3: #353638;
 
-  /* 描边 */
+  /* 描边（白 6% / 12% / 16% / 20%） */
   --dsw-alias-border-l1: rgba(255, 255, 255, 0.06);
-  --dsw-alias-border-l2: rgba(255, 255, 255, 0.10);
-  --dsw-alias-border-l3: rgba(255, 255, 255, 0.14);
+  --dsw-alias-border-l2: rgba(255, 255, 255, 0.12);
+  --dsw-alias-border-l3: rgba(255, 255, 255, 0.16);
+  --dsw-alias-border-l4: rgba(255, 255, 255, 0.20);
 
-  /* 文字 */
-  --dsw-alias-label-primary: #ededf0;
-  --dsw-alias-label-secondary: #a8a9af;
-  --dsw-alias-label-tertiary: #76777e;
-  --dsw-alias-label-dimmed: #5a5b62;
+  /* 文字（bluish-50 / 300 / 400 / 750） */
+  --dsw-alias-label-primary: #f9fafb;
+  --dsw-alias-label-secondary: #cfd3d6;
+  --dsw-alias-label-tertiary: #adb2b8;
+  --dsw-alias-label-dimmed: #43454a;
 
-  /* 语义色 */
+  /* 语义色（当前主题为暖橙） */
   --dsw-alias-brand-primary: #e0745c;
   --dsw-alias-brand-text: #ec8d78;
   --dsw-alias-state-success-primary: #6cc08b;
   --dsw-alias-state-warn-primary: #e0b25c;
   --dsw-alias-state-error-primary: #e06c75;
 
-  /* 卡片（宿主 settings-card 令牌） */
-  --dsw-alias-settings-card-fill: #1a1a1e;
-  --dsw-alias-settings-card-stroke: rgba(255, 255, 255, 0.075);
+  /* 卡片 = layer2 + border-l4（宿主实际指向） */
+  --dsw-alias-settings-card-fill: var(--dsw-alias-bg-layer-2);
+  --dsw-alias-settings-card-stroke: var(--dsw-alias-border-l4);
 
   /* 按钮 */
   --dsw-alias-button-primary-fill: #e0745c;
@@ -39,13 +40,18 @@
   --dsw-alias-label-primary-foreground: #1b1210;
 
   /* 交互 */
-  --dsw-alias-interactive-bg-hover: rgba(255, 255, 255, 0.06);
-  --dsw-alias-interactive-bg-active: rgba(255, 255, 255, 0.09);
+  --dsw-alias-interactive-bg-hover: rgba(255, 255, 255, 0.08);
+  --dsw-alias-interactive-bg-active: rgba(255, 255, 255, 0.14);
 
-  /* 圆角 */
-  --dsw-radius-sm: 6px;
-  --dsw-radius-md: 8px;
-  --dsw-radius-lg: 12px;
+  /* 圆角（宿主：8 / 12 / 16；旧稿写成 6 / 8 / 12） */
+  --dsw-radius-sm: 8px;
+  --dsw-radius-md: 12px;
+  --dsw-radius-lg: 16px;
+
+  /* 阴影（宿主 lv1-3；旧稿缺这三个，浮层在预览里完全没有阴影） */
+  --dsw-shadow-lv1: 0 2px 4px 0 rgba(0, 0, 0, 0.05);
+  --dsw-shadow-lv2: 0 4px 12px 0 rgba(0, 0, 0, 0.02), 0 2px 8px 0 rgba(0, 0, 0, 0.04);
+  --dsw-shadow-lv3: 0 0 1px 0 rgba(0, 0, 0, 0.2), 0 0 4px 0 rgba(0, 0, 0, 0.02), 0 12px 32px 0 rgba(0, 0, 0, 0.08);
 
   /* 简写 */
   --brand: var(--dsw-alias-brand-primary);

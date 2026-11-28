@@ -1258,4 +1258,44 @@ console.log(
   console.log('✅ 记忆正文渲染 ** 强调 + 搜索高亮');
 }
 
+// 21. ⭐ v0.3.12：记忆弹窗不再「硬」，与运行详情弹窗同一套分层语言
+//     上一版三处：手写 0 24px 64px/.55 阴影、20% 白外框、选中态=弹窗底色。
+{
+  const src = fs.readFileSync(
+    path.join(__dirname, '..', 'src', 'client', 'bundle.js'),
+    'utf8',
+  );
+  const mmIdx = src.indexOf('-c-mm {');
+  const mmRule = src.slice(mmIdx, mmIdx + 320);
+  if (mmIdx < 0 || !/box-shadow:\s*var\(--dsw-shadow-lv3/.test(mmRule)) {
+    console.log('❌ 记忆弹窗阴影没用宿主令牌（--dsw-shadow-lv3）——会退回手写的重阴影');
+    process.exit(1);
+  }
+  if (/border:\s*(0\.5px|1px)\s+solid/.test(mmRule)) {
+    console.log('❌ 记忆弹窗又加回了外框——运行详情弹窗没有边框，两者会不一致');
+    process.exit(1);
+  }
+  if (/rgba\(0,\s*0,\s*0,\s*0?\.55\)/.test(src)) {
+    console.log('❌ 仍有手写的 rgba(0,0,0,.55) 重阴影');
+    process.exit(1);
+  }
+  const onIdx = src.indexOf('-c-mm-chip.on {');
+  const onRule = src.slice(onIdx, onIdx + 240);
+  if (onIdx > 0 && /background:\s*var\(--c-layer3\)/.test(onRule)) {
+    console.log('❌ 筛选选中态用了弹窗底色（--c-layer3）——等于没有选中');
+    process.exit(1);
+  }
+  // ⭐ 根因：弹窗 portal 到 body，--c-* 别名是按 DOM 作用域定义的，
+  //   没挂 -c-scope 时圆角/border-radius/输入框边框/选中态会整条失效。
+  if (!src.includes("NS + '-c-mm ' + NS + '-c-scope'")) {
+    console.log('❌ 记忆弹窗没挂 -c-scope：--c-* 别名在 body 下不存在，圆角与控件会全部失效');
+    process.exit(1);
+  }
+  if (!src.includes('-c-mm-listwrap')) {
+    console.log('❌ 记忆弹窗缺少顶部渐隐容器（-c-mm-listwrap）——滚动截断会露出半行');
+    process.exit(1);
+  }
+  console.log('✅ 记忆弹窗分层：宿主阴影 + 无外框 + 可见选中态 + 顶部渐隐');
+}
+
 console.log('\n=== 全部通过 ===');

@@ -777,6 +777,9 @@
         function MemoryModal({ rows, order, onClose }) {
           const [q, setQ] = React.useState('');
           const [kind, setKind] = React.useState('all');
+          const [scrolled, setScrolled] = React.useState(false);
+          const [atBottom, setAtBottom] = React.useState(false);
+          const listRef = React.useRef(null);
 
           React.useEffect(() => {
             const onKey = (e) => {
@@ -798,6 +801,12 @@
             return r.body.toLowerCase().includes(needle) || String(r.day ?? '').includes(needle);
           });
 
+          // 首屏 / 筛选后重新量一次：内容不超过一屏时不该有底部渐隐
+          React.useEffect(() => {
+            const el = listRef.current;
+            if (el) setAtBottom(el.scrollTop + el.clientHeight >= el.scrollHeight - 4);
+          }, [list.length]);
+
           return portal(
             h(
               'div',
@@ -809,11 +818,11 @@
               },
               h(
                 'div',
-                { className: NS + '-c-mm' },
+                { className: NS + '-c-mm ' + NS + '-c-scope' },
                 h(
                   'div',
                   { className: NS + '-c-mm-head' },
-                  h('span', { className: 't' }, '记忆 · 全部'),
+                  h('span', { className: 't' }, '记忆'),
                   h('span', { className: 'c num' }, '共 ' + rows.length + ' 条'),
                   h('button', { className: NS + '-c-mm-x', onClick: onClose, title: '关闭（Esc）' }, '✕'),
                 ),
@@ -845,23 +854,34 @@
                 ),
                 h(
                   'div',
-                  { className: NS + '-c-mm-list' },
-                  list.length === 0
-                    ? h('div', { className: NS + '-c-mm-empty' }, '没有匹配的记忆')
-                    : list.map((r, i) => h(MemRow, { key: i, entry: r, query: q.trim() })),
+                  {
+                    className:
+                      NS + '-c-mm-listwrap' + (scrolled ? ' scrolled' : '') + (atBottom ? ' at-bottom' : ''),
+                  },
+                  h(
+                    'div',
+                    {
+                      className: NS + '-c-mm-list',
+                      ref: listRef,
+                      onScroll: (e) => {
+                        const el = e.currentTarget;
+                        setScrolled(el.scrollTop > 2);
+                        setAtBottom(el.scrollTop + el.clientHeight >= el.scrollHeight - 4);
+                      },
+                    },
+                    list.length === 0
+                      ? h('div', { className: NS + '-c-mm-empty' }, '没有匹配的记忆')
+                      : list.map((r, i) => h(MemRow, { key: i, entry: r, query: q.trim() })),
+                  ),
                 ),
                 h(
                   'div',
                   { className: NS + '-c-mm-foot' },
                   h('span', null, 'Esc 关闭 · 点击任意一条展开全文'),
                   h('span', { className: 'grow' }),
-                  h(
-                    'span',
-                    { className: 'num' },
-                    list.length === rows.length
-                      ? '全部 ' + list.length + ' 条'
-                      : '筛选出 ' + list.length + ' / ' + rows.length + ' 条',
-                  ),
+                  kind !== 'all' || needle
+                    ? h('span', { className: 'num' }, '筛选出 ' + list.length + ' / ' + rows.length + ' 条')
+                    : null,
                 ),
               ),
             ),
