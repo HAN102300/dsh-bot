@@ -138,11 +138,16 @@
           //   统一在这里派生，弹窗不再依赖调用方补字段。
           const stepList = Array.isArray(run.steps) ? run.steps : [];
           const stepCount = stepList.length;
+          // ⭐ v0.3.12：按「最后一个有输出的 llm 步骤」倒序找，字符串即取（含空串）。
+          //   旧写法要求 result.output 为真值，空串会被跳过；且 aggregate 接口
+          //   此前根本不回传 result，导致从设置页打开每条记录输出恒为空。
           const llmOutput = (() => {
-            if (run.outputPreview) return run.outputPreview;
+            if (typeof run.outputPreview === 'string' && run.outputPreview) return run.outputPreview;
             for (let i = stepList.length - 1; i >= 0; i--) {
               const s = stepList[i];
-              if (s?.kind === 'llm' && s?.result?.output) return String(s.result.output);
+              if (s?.kind === 'llm' && typeof s.result?.output === 'string') {
+                return s.result.output;
+              }
             }
             return '';
           })();

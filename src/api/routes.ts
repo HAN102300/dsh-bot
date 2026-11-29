@@ -1199,6 +1199,28 @@ export function makeBotApiRoutes(
               successRate: sample ? ok / sample : 0,
             };
             for (const r of list) {
+              // ⭐ v0.3.12 修复：这里原本只回传 { kind, name }，把 result 整个丢掉了。
+              //   运行详情弹窗的「运行输出」正是从 steps[].result.output 推导的
+              //   （runs/list 有 outputPreview，aggregate 没有），于是从设置页打开
+              //   每条记录，「运行输出」都是空的 —— 数据在磁盘上，只是没被送出来。
+              const outOf = (s: any): string | undefined => {
+                const v = (s?.result as any)?.output;
+                return typeof v === 'string' ? v : undefined;
+              };
+              const steps = (r.steps ?? []) as any[];
+              // 优先 steps[0]（单步任务把输出写在这里），否则取最后一个有输出的 llm 步骤
+              let rawOut = outOf(steps[0]);
+              if (rawOut === undefined) {
+                for (let i = steps.length - 1; i >= 0; i--) {
+                  if (steps[i]?.kind !== 'llm') continue;
+                  const v = outOf(steps[i]);
+                  if (v !== undefined) {
+                    rawOut = v;
+                    break;
+                  }
+                }
+              }
+              const outputPreview = rawOut === undefined ? undefined : rawOut.slice(0, 50_000);
               runs.push({
                 id: r.id,
                 botId: b.id,
@@ -1207,8 +1229,24 @@ export function makeBotApiRoutes(
                 trigger: r.trigger,
                 startedAt: r.startedAt,
                 endedAt: r.endedAt,
+                dryRun: r.dryRun,
+                error: r.error,
                 usage: r.usage,
-                steps: (r.steps ?? []).map((s: any) => ({ kind: s.kind, name: s.name })),
+                outputPreview,
+                steps: steps.map((s: any) => {
+                  const out = outOf(s);
+                  return {
+                    kind: s.kind,
+                    name: s.name,
+                    durationMs: s.durationMs,
+                    blocked: s.blocked,
+                    error: s.error,
+                    // 只带 llm 步骤的 output：工具步骤的 result 可能有几 MB 的 diff
+                    ...(s.kind === 'llm' && out !== undefined
+                      ? { result: { output: out.slice(0, 50_000) } }
+                      : {}),
+                  };
+                }),
               });
             }
           }

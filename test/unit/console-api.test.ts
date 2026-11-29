@@ -174,3 +174,69 @@ describe('例行流程（/routines）', () => {
     expect(status).toBe(404);
   });
 });
+
+/**
+ * v0.3.12 回归：/runs/aggregate 必须回传运行输出
+ *
+ * 缺陷形态：aggregate 曾把 steps 映射成 { kind, name }，把 result 整个丢掉；
+ * 运行详情弹窗的「运行输出」正是从 steps[].result.output 推导的
+ * （runs/list 有 outputPreview，aggregate 没有），于是从设置页打开每条记录，
+ * 运行输出恒为空——数据在磁盘上，只是没被送出来。
+ */
+describe('运行记录聚合（/runs/aggregate）', () => {
+  const usage = {
+    inputTokens: 10,
+    outputTokens: 5,
+    cacheHitTokens: 0,
+    cacheMissTokens: 0,
+    reasoningTokens: 0,
+  };
+
+  function makeRun(botId: string, id: string, output: string) {
+    return {
+      id,
+      botId,
+      trigger: 'manual',
+      startedAt: '2026-11-29T00:00:00.000Z',
+      endedAt: '2026-11-29T00:00:10.000Z',
+      dryRun: false,
+      status: 'success',
+      usage,
+      steps: [
+        { index: 0, kind: 'llm', name: 'task', durationMs: 120, result: { output } },
+      ],
+    };
+  }
+
+  it('应回传 outputPreview（弹窗第一优先数据源）', async () => {
+    const bot = await service.create({ name: '聚合测试', role: '测试输出' });
+    await service.saveRun(makeRun(bot.id, 'run_out_1', '本轮抓取完成：npm 近 7 天 1029') as any);
+
+    const { status, body } = await call('GET', '/_dsh-bot/runs/aggregate?limit=20');
+    expect(status).toBe(200);
+    const run = body.value.runs.find((r: any) => r.id === 'run_out_1');
+    expect(run).toBeTruthy();
+    expect(run.outputPreview).toBe('本轮抓取完成：npm 近 7 天 1029');
+  });
+
+  it('应回传 llm 步骤的 result.output（弹窗第二数据源）', async () => {
+    const bot = await service.create({ name: '聚合测试2', role: '测试输出' });
+    await service.saveRun(makeRun(bot.id, 'run_out_2', '输出内容 ABC') as any);
+
+    const { body } = await call('GET', '/_dsh-bot/runs/aggregate?limit=20');
+    const run = body.value.runs.find((r: any) => r.id === 'run_out_2');
+    const llm = run.steps.find((s: any) => s.kind === 'llm');
+    expect(llm.result).toBeTruthy();
+    expect(llm.result.output).toBe('输出内容 ABC');
+  });
+
+  it('空输出要保留成空串，不能被当成「没有字段」', async () => {
+    const bot = await service.create({ name: '聚合测试3', role: '测试空输出' });
+    await service.saveRun(makeRun(bot.id, 'run_out_3', '') as any);
+
+    const { body } = await call('GET', '/_dsh-bot/runs/aggregate?limit=20');
+    const run = body.value.runs.find((r: any) => r.id === 'run_out_3');
+    expect(run.steps[0]).toHaveProperty('result');
+    expect(run.steps[0].result.output).toBe('');
+  });
+});
