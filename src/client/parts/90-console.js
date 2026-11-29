@@ -2080,7 +2080,7 @@
                           { style: { minWidth: 0 } },
                           h('div', { style: { fontSize: 14, lineHeight: '22px', fontWeight: 500 } }, c.title),
                           h('div', { style: { fontSize: 13, lineHeight: '20px', color: 'var(--dsw-alias-label-secondary)', wordBreak: 'break-word' } }, c.detail),
-                          c.hint ? h('div', { style: { fontSize: 12, lineHeight: '18px', color: 'var(--dsw-alias-brand-text)', marginTop: 2 } }, '下一步：' + c.hint) : null,
+                          c.hint ? h('div', { className: NS + '-c-hint', style: { fontSize: 12, lineHeight: '18px', marginTop: 2 } }, '下一步：' + c.hint) : null,
                         ),
                       ),
                     ),

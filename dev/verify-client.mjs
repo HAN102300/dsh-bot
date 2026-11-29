@@ -1298,4 +1298,40 @@ console.log(
   console.log('✅ 记忆弹窗分层：宿主阴影 + 无外框 + 可见选中态 + 顶部渐隐');
 }
 
+// 22. ⭐ v0.3.12：链接色必须与主题无关地可读
+//     --dsw-alias-brand-text 是「品牌色块上的文字色」，浅色主题下解析成接近白色；
+//     我们曾把「调整 / 全部 / 最新在前 / 查看全部 / 展开收起」全挂在它上面，
+//     结果浅色模式下这些文字与卡片底色对比度 = 1.00（完全看不见）。
+{
+  const src = fs.readFileSync(
+    path.join(__dirname, '..', 'src', 'client', 'bundle.js'),
+    'utf8',
+  );
+  const scope = src.slice(src.indexOf('-c-scope {'), src.indexOf('-c-scope {') + 2000);
+  const linkDecl = (scope.match(/--c-link:[^;]+;/) || [''])[0];
+  if (!linkDecl) {
+    console.log('❌ 缺少 --c-link 令牌');
+    process.exit(1);
+  }
+  if (/--c-link:\s*var\(--dsw-alias-brand-text/.test(linkDecl)) {
+    console.log('❌ --c-link 仍指向 --dsw-alias-brand-text——浅色主题下链接会隐形');
+    process.exit(1);
+  }
+  if (!/label-primary/.test(linkDecl)) {
+    console.log('❌ --c-link 没有用主文字色托底，无法保证任何主题下的对比度');
+    process.exit(1);
+  }
+  if (/-c-link \{[^}]*color:\s*var\(--c-brand-text\)/.test(src)) {
+    console.log('❌ 链接仍在使用 --c-brand-text');
+    process.exit(1);
+  }
+  // 记忆正文不能被 .c-mem p 压成最高亮度
+  const memP = (src.match(/\.dsh-bot-c-mem p \{[^}]*\}/) || [''])[0];
+  if (/color:\s*var\(--c-l1\)/.test(memP)) {
+    console.log('❌ 记忆正文又被 .c-mem p 压成 l1——23 条会变成一面白字墙');
+    process.exit(1);
+  }
+  console.log('✅ 链接色与记忆正文：与主题无关地可读（--c-link 有主文字色托底）');
+}
+
 console.log('\n=== 全部通过 ===');

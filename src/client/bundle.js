@@ -511,7 +511,15 @@ function injectStyle() {
   --c-l3: var(--dsw-alias-label-tertiary);
   --c-l4: var(--dsw-alias-label-dimmed, var(--dsw-alias-label-tertiary));
   --c-brand: var(--dsw-alias-brand-primary);
-  --c-brand-text: var(--dsw-alias-brand-text, var(--dsw-alias-brand-primary));
+  /* ⚠️ 链接色不要用 --dsw-alias-brand-text：它在宿主里的语义是
+     「落在品牌色块上的文字色」，部分主题会把它解析成接近白色/接近底色。
+     我们曾把 5 处链接挂在它上面，浅色主题下对比度掉到 1.00（完全看不见）。
+     这里改成「品牌色 55% + 主文字色 45%」——主文字色本身就是
+     「在该主题卡片底色上可读」的那个色，混合后有 45% 托底，任何主题都不会糊掉。 */
+  --c-link: color-mix(in srgb, var(--dsw-alias-brand-primary) 55%, var(--dsw-alias-label-primary));
+  /* label-dimmed 在浅色主题是 #e1e5ee（几乎白），直接用它 = 小字隐形。
+     改成主文字色 40% 混合：深色主题下是中灰，浅色主题下是中灰，两边都读得出来。 */
+  --c-l4: color-mix(in srgb, var(--dsw-alias-label-primary) 40%, transparent);
   --c-ok: var(--dsw-alias-state-success-primary);
   --c-warn: var(--dsw-alias-state-warn-primary);
   --c-err: var(--dsw-alias-state-error-primary);
@@ -698,11 +706,13 @@ function injectStyle() {
 }
 .${NS}-c-pill.ok { background: color-mix(in srgb, var(--c-ok) 12%, transparent); color: var(--c-ok); }
 .${NS}-c-pill.warn { background: color-mix(in srgb, var(--c-warn) 12%, transparent); color: var(--c-warn); }
-.${NS}-c-pill.brand { background: color-mix(in srgb, var(--c-brand) 12%, transparent); color: var(--c-brand-text); }
+.${NS}-c-pill.brand { background: color-mix(in srgb, var(--c-brand) 12%, transparent); color: var(--c-l1); }
 .${NS}-c-pill.muted { background: var(--c-layer3); color: var(--c-l3); }
-.${NS}-c-link { color: var(--c-brand-text); font-size: 13px; line-height: 20px; text-decoration: none; cursor: pointer; background: none; border: 0; font-family: inherit; padding: 0; }
+.${NS}-c-link { color: var(--c-link); font-size: 13px; line-height: 20px; text-decoration: none; cursor: pointer; background: none; border: 0; font-family: inherit; padding: 0; }
 .${NS}-c-link:hover { text-decoration: underline; }
 .${NS}-c-link.sm { font-size: 12px; line-height: 18px; }
+/* 「下一步：」提示：用链接色，别用 brand-text（见上方 --c-link 说明） */
+.${NS}-c-hint { color: var(--c-link); }
 
 /* 详情头 */
 .${NS}-c-dhead { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 2px 2px 12px; }
@@ -770,8 +780,8 @@ function injectStyle() {
 }
 .${NS}-c-memscroll::-webkit-scrollbar { width: 8px; }
 .${NS}-c-memscroll::-webkit-scrollbar-track { background: transparent; }
-.${NS}-c-memscroll::-webkit-scrollbar-thumb { background: rgba(255,255,255,.14); border-radius: 8px; }
-.${NS}-c-memscroll::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,.24); }
+.${NS}-c-memscroll::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--c-l1) 22%, transparent); border-radius: 8px; }
+.${NS}-c-memscroll::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--c-l1) 34%, transparent); }
 
 /* 一行：92px 时间 | 6px 圆点 | 正文 */
 .${NS}-c-mem {
@@ -817,7 +827,7 @@ function injectStyle() {
 .${NS}-c-kd.pref { color: var(--c-warn); background: rgba(224,178,92,.12); }
 
 .${NS}-c-mem-more {
-  font-size: 11px; color: var(--c-brand-text);
+  font-size: 11px; color: var(--c-link);
   cursor: pointer; margin-top: 1px; display: inline-block;
 }
 
@@ -919,7 +929,7 @@ function injectStyle() {
   padding: 0 18px 6px;
 }
 .${NS}-c-mm-list::-webkit-scrollbar { width: 8px; }
-.${NS}-c-mm-list::-webkit-scrollbar-thumb { background: rgba(255,255,255,.14); border-radius: 8px; }
+.${NS}-c-mm-list::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--c-l1) 22%, transparent); border-radius: 8px; }
 
 /* 行：去掉分隔线——23 行通栏横线就是"表格/日志"感的来源。
    改用圆点 + 时间栏当时间轴，悬停整行高亮。 */
@@ -940,7 +950,10 @@ function injectStyle() {
   font-size: 11px; color: var(--c-l3);
 }
 .${NS}-c-mm-foot .grow { flex: 1; }
-.${NS}-c-mem p { margin: 0; font-size: 13px; line-height: 20px; color: var(--c-l1); }
+/* ⚠️ 这条规则特异性 (0,1,1) 高于 .c-mem-text (0,1,0)，
+   写 color:l1 会把正文一路压成最高亮度 —— 23 行就是一面白字墙。
+   正文一律 l2，强调（**）才用 l1。 */
+.${NS}-c-mem p { margin: 0; font-size: 13px; line-height: 20px; color: var(--c-l2); }
 .${NS}-c-mem time { display: block; margin-top: 2px; font-size: 12px; line-height: 18px; color: var(--c-l3); }
 
 /* 卡片底部说明块（通知卡的「只覆盖通知项」提示） */
@@ -1117,8 +1130,12 @@ select.${NS}-c-input { appearance: auto; }
     display: flex; align-items: center; gap: 6px;
     flex: 0 0 auto;
   }
+  /* ⭐ 收起态与展开态共用同一套几何：高度 / 内边距 / 圆角 / 控件高度全部一致。
+     此前收起态是 36px 高的全圆角胶囊，展开后变成 44px 的 12px 圆角，
+     点一下「展开」整条会突然长高并改变形状，观感很别扭。
+     现在收起态只是「内容更少」，外壳尺寸不变。 */
   .${NS}-dockbar.${NS}-dockbar-collapsed {
-    min-height: 36px; padding: 0 6px; border-radius: 999px;
+    min-height: 44px; padding: 0 8px; border-radius: 12px;
   }
 
   /* 统一的可收缩语义：ghost 元素可缩，按钮不可缩 */
@@ -1142,19 +1159,19 @@ select.${NS}-c-input { appearance: auto; }
   .${NS}-db-iconbtn:hover { color: var(--c-l1, #ededf0); }
 
   .${NS}-db-stat {
-    display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px;
+    display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 9px;
     border-radius: 999px; border: 0.5px solid var(--c-stroke, var(--dsw-alias-border-l1, rgba(255,255,255,.06)));
     font-size: 11px; font-weight: 500; background: transparent; cursor: pointer; white-space: nowrap;
     font-family: inherit;
   }
   .${NS}-db-stat .dot { width: 7px; height: 7px; border-radius: 999px; background: var(--c-l3, #76777e); flex: none; }
   .${NS}-db-stat .stat-text { overflow: hidden; text-overflow: ellipsis; }
-  .${NS}-db-stat-dotonly { padding: 0 7px; }
+  .${NS}-db-stat-dotonly { padding: 0 9px; }
   .${NS}-db-stat.ok { color: var(--c-ok, var(--dsw-alias-state-success-primary, #6cc08b)); border-color: rgba(108,192,139,.25); }
   .${NS}-db-stat.ok .dot { background: var(--c-ok, #6cc08b); }
   .${NS}-db-stat.err { color: var(--c-err, var(--dsw-alias-state-error-primary, #e06c75)); border-color: rgba(224,108,117,.3); }
   .${NS}-db-stat.err .dot { background: var(--c-err, #e06c75); }
-  .${NS}-db-stat.run { color: var(--c-brand-text, var(--dsw-alias-brand-text, #ec8d78)); border-color: rgba(224,116,92,.35); }
+  .${NS}-db-stat.run { color: var(--c-link); border-color: color-mix(in srgb, var(--c-brand) 35%, transparent); }
   .${NS}-db-stat.run .dot { background: var(--c-brand, #e0745c); animation: ${NS}-db-spin 1s linear infinite; }
   @keyframes ${NS}-db-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
 
@@ -1169,7 +1186,7 @@ select.${NS}-c-input { appearance: auto; }
   .${NS}-db-btn.primary:hover { filter: brightness(1.06); }
   .${NS}-db-btn.primary:disabled { opacity: .55; cursor: default; filter: none; }
 
-  .${NS}-db-model { min-width: 96px; max-width: 220px; height: 24px; padding: 0 9px; border-radius: 999px; border: 0.5px solid var(--c-stroke, var(--dsw-alias-border-l1, rgba(255,255,255,.06))); font-size: 11px; font-weight: 500; color: var(--c-l2, var(--dsw-alias-label-secondary, #a8a9af)); }
+  .${NS}-db-model { min-width: 96px; max-width: 220px; height: 30px; padding: 0 9px; border-radius: 999px; border: 0.5px solid var(--c-stroke, var(--dsw-alias-border-l1, rgba(255,255,255,.06))); font-size: 11px; font-weight: 500; color: var(--c-l2, var(--dsw-alias-label-secondary, #a8a9af)); }
   .${NS}-db-model:hover { color: var(--c-l1, #ededf0); background: var(--c-hover, rgba(255,255,255,.06)); }
   .${NS}-db-model svg { flex: none; opacity: .7; }
   .${NS}-db-model .sep { color: var(--c-l3, var(--dsw-alias-label-tertiary, #76777e)); }
@@ -1193,7 +1210,7 @@ select.${NS}-c-input { appearance: auto; }
   .${NS}-db-pop .head { flex: none; font-size: 11px; font-weight: 500; color: var(--c-l3, #76777e); padding: 6px 8px 6px; letter-spacing: .02em; }
   .${NS}-db-pop .list { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
   .${NS}-db-pop .list::-webkit-scrollbar { width: 8px; }
-  .${NS}-db-pop .list::-webkit-scrollbar-thumb { background: rgba(255,255,255,.16); border-radius: 8px; }
+  .${NS}-db-pop .list::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--c-l1) 22%, transparent); border-radius: 8px; }
   .${NS}-db-pop .foot { flex: none; border-top: 1px solid var(--c-stroke, var(--dsw-alias-border-l1, rgba(255,255,255,.06))); margin-top: 4px; padding-top: 4px; display: flex; }
   .${NS}-db-pop .item {
     display: flex; align-items: center; gap: 8px; width: 100%;
@@ -4949,7 +4966,7 @@ window.__ModuleLoader__.load({
                           { style: { minWidth: 0 } },
                           h('div', { style: { fontSize: 14, lineHeight: '22px', fontWeight: 500 } }, c.title),
                           h('div', { style: { fontSize: 13, lineHeight: '20px', color: 'var(--dsw-alias-label-secondary)', wordBreak: 'break-word' } }, c.detail),
-                          c.hint ? h('div', { style: { fontSize: 12, lineHeight: '18px', color: 'var(--dsw-alias-brand-text)', marginTop: 2 } }, '下一步：' + c.hint) : null,
+                          c.hint ? h('div', { className: NS + '-c-hint', style: { fontSize: 12, lineHeight: '18px', marginTop: 2 } }, '下一步：' + c.hint) : null,
                         ),
                       ),
                     ),
