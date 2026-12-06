@@ -1232,18 +1232,33 @@ export function makeBotApiRoutes(
         }
         try {
           const url = new URL(req.url ?? '/', 'http://x');
-          const limit = Math.min(Math.max(Number(url.searchParams.get('limit')) || 20, 1), 100);
+          // ⭐ v0.3.13：`limit` 的语义曾被混用 —— 既当「每个 Bot 取几条」，
+          //    又当「整个列表的总条数」。前端写死 limit=20，于是磁盘上有 50 条
+          //    历史记录时，面板永远只能看到最近 20 条，更早的再也翻不到
+          //    （分页页数也是按这 20 条算的，所以「第 2 页」其实也不完整）。
+          //    现在：limit 只限「每 Bot 取几条」，真实总数另用 total 返回。
+          const limit = Math.min(Math.max(Number(url.searchParams.get('limit')) || 20, 1), 500);
           const bots = await service.list();
           const runs: any[] = [];
-          const byBot: Record<string, { botName: string; sample: number; successRate: number }> = {};
+          const byBot: Record<
+            string,
+            { botName: string; sample: number; successRate: number; total: number }
+          > = {};
+          let grandTotal = 0;
           for (const b of bots) {
+            // 先取「上限条」算健康分，再单独取一次总数——listRuns 的 limit 只截断
+            // 不计数，所以用 Number.MAX_SAFE_INTEGER 是最省事的真实计数方式。
             const list = await service.listRuns(b.id, limit);
-            const sample = list.length;
+            const allOfBot = await service.listRuns(b.id, Number.MAX_SAFE_INTEGER);
+            const totalOfBot = allOfBot.length;
+            grandTotal += totalOfBot;
+            const sample = allOfBot.length;
             const ok = list.filter((r) => r.status === 'success').length;
             byBot[b.id] = {
               botName: b.name,
               sample,
               successRate: sample ? ok / sample : 0,
+              total: totalOfBot,
             };
             for (const r of list) {
               // ⭐ v0.3.12 修复：这里原本只回传 { kind, name }，把 result 整个丢掉了。
@@ -1298,14 +1313,24 @@ export function makeBotApiRoutes(
             }
           }
           runs.sort((a, b) => String(b.startedAt ?? '').localeCompare(String(a.startedAt ?? '')));
-          const total = runs.length;
+          const returned = runs.length;
           const success = runs.filter((r) => r.status === 'success').length;
           writeJson(res, 200, {
             ok: true,
             value: {
               runs,
               byBot,
-              health: { sample: total, successRate: total ? success / total : 0 },
+              // ⭐ total = 磁盘上的真实总条数；returned = 本次实际回传的条数。
+              //    前端据此显示「共 N 条」，并在 N > returned 时提供「加载更多」，
+              //    而不是像旧版那样把 20 当成总数、让更早的记录永远翻不到。
+              total: grandTotal,
+              returned,
+              limit,
+              truncated: grandTotal > returned,
+              health: {
+                sample: returned,
+                successRate: returned ? success / returned : 0,
+              },
               botCount: bots.length,
             },
           });

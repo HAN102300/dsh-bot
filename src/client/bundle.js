@@ -4616,22 +4616,34 @@ window.__ModuleLoader__.load({
           const [filter, setFilter] = React.useState('all');
           const [page, setPage] = React.useState(0);
           const [err, setErr] = React.useState('');
+          /**
+           * 每 Bot 取几条。
+           * ⚠️ 旧版写死 limit=20 且**把它当成总数**，于是磁盘上有 50 条记录时，
+           *    面板只显示 20 条，「第 2 页」也只有那 20 条里的后半段，
+           *    更早的 30 条永远看不到（issue：运行记录固定 20 条）。
+           *    现在 limit 只表示「每 Bot 取几条」，总数由服务端 total 告知，
+           *    并提供「加载更多」逐次扩大窗口。
+           */
+          const [limit, setLimit] = React.useState(20);
+          const [totalAll, setTotalAll] = React.useState(0);
           const pageSize = 10;
 
           const load = React.useCallback(async () => {
             try {
               // v0.3.9 刀 3：一次聚合请求取代「每 Bot 一个 /runs/list」的 N+1
-              const j = await cget('/runs/aggregate?limit=20');
+              const j = await cget('/runs/aggregate?limit=' + limit);
               if (!j?.ok) throw new Error(j?.message || '读取失败');
               const list = (j.value?.runs ?? []).slice();
               list.sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt));
               setRuns(list);
               setHealth(j.value?.health ?? null);
+              // total 是磁盘真实条数；服务端没给时退回本次条数（老宿主兼容）
+              setTotalAll(Number(j.value?.total ?? list.length));
               setErr('');
             } catch (e) {
               setErr(String(e?.message ?? e));
             }
-          }, [bots]);
+          }, [bots, limit]);
 
           React.useEffect(() => {
             void load();
@@ -4641,13 +4653,20 @@ window.__ModuleLoader__.load({
           const pages = Math.max(1, Math.ceil(list.length / pageSize));
           const safe = Math.min(page, pages - 1);
           const view = list.slice(safe * pageSize, safe * pageSize + pageSize);
+          // 还有没被取回的历史（服务端 total 大于本次回传条数）
+          const hasMore = (runs?.length ?? 0) < totalAll;
 
           return h(
             CCard,
             null,
             h(CCardHead, {
               title: '运行记录',
-              count: runs ? '共 ' + list.length + ' 条' : '读取中…',
+              // 显示真实总数，并标注「已载入多少」，避免把窗口大小当成总数
+              count: runs
+                ? hasMore
+                  ? '共 ' + totalAll + ' 条 · 已载入 ' + list.length
+                  : '共 ' + list.length + ' 条'
+                : '读取中…',
               right: h(
                 'div',
                 { style: { display: 'flex', gap: 8, alignItems: 'center' } },
@@ -4702,16 +4721,37 @@ window.__ModuleLoader__.load({
                         h('span', { className: 'cv' }, h(IconChevron, { size: 12 })),
                       ),
                     ),
-              runs && list.length > pageSize
+              runs && (list.length > pageSize || hasMore)
                 ? h(
                     'div',
                     { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 8, paddingTop: 10, borderTop: '1px solid var(--dsw-alias-border-l1)' } },
-                    h('span', { className: NS + '-c-card-count num' }, '第 ' + (safe + 1) + ' / ' + pages + ' 页'),
+                    h(
+                      'span',
+                      { className: NS + '-c-card-count num' },
+                      '第 ' + (safe + 1) + ' / ' + pages + ' 页' + (hasMore ? ' · 还有更早的记录未载入' : ''),
+                    ),
                     h(
                       'div',
                       { style: { display: 'flex', gap: 6 } },
                       h(CBtn, { size: 'sm', disabled: safe === 0, onClick: () => setPage(safe - 1) }, '上一页'),
                       h(CBtn, { size: 'sm', disabled: safe >= pages - 1, onClick: () => setPage(safe + 1) }, '下一页'),
+                      // ⭐ 「加载更多」：每点一次把窗口扩 40 条（每 Bot），
+                      //    直到覆盖服务端的 total —— 这样更早的记录不再是死角。
+                      hasMore
+                        ? h(
+                            CBtn,
+                            {
+                              size: 'sm',
+                              kind: 'primary',
+                              disabled: busy,
+                              onClick: () => {
+                                setLimit((v) => Math.min(v + 40, 500));
+                                setPage(0);
+                              },
+                            },
+                            '加载更早的记录',
+                          )
+                        : null,
                     ),
                   )
                 : null,

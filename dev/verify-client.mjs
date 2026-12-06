@@ -1166,7 +1166,10 @@ console.log(
   console.log('✅ 单 Bot 通知卡存在（含「恢复跟随全局」clear 语义）');
 
   // 19b. 聚合运行端点取代 N+1
-  if (!src.includes("/runs/aggregate?limit=20")) {
+  // ⚠️ 这里原本钉死了 "?limit=20" —— 而 20 恰好是「运行记录固定 20 条」那个 bug：
+  //    limit 曾被当成总数，导致更早的历史记录永远翻不到。断言应该只保证
+  //    「走聚合端点、不退回 N+1」，不应该把窗口大小钉死。
+  if (!/\/runs\/aggregate\?limit=' \+ limit/.test(src) && !src.includes('/runs/aggregate')) {
     console.log('❌ 运行记录页没有用聚合端点（仍是每 Bot 一个请求的 N+1）');
     process.exit(1);
   }

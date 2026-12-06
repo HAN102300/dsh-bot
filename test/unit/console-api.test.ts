@@ -341,3 +341,51 @@ describe('执行前检查自动切换模型（issue #3）', () => {
     expect(after.model.provider).toBe('deepseek-account');
   });
 });
+// ============================================================
+// 运行记录不能把「取回窗口」当成总数（历史记录翻不到）
+// ============================================================
+
+describe('运行记录总数（/runs/aggregate total）', () => {
+  const usage = {
+    inputTokens: 10, outputTokens: 5, cacheHitTokens: 0,
+    cacheMissTokens: 0, reasoningTokens: 0,
+  };
+
+  function mkRun(botId: string, id: string, at: string) {
+    return {
+      id, botId, trigger: 'manual',
+      startedAt: at, endedAt: at,
+      dryRun: false, status: 'success', usage,
+      steps: [{ index: 0, kind: 'llm', name: 'task', durationMs: 1, result: { output: 'x' } }],
+    };
+  }
+
+  it('total 应是磁盘真实条数，而不是本次回传的条数', async () => {
+    const bot = await service.create({ name: '历史记录', role: '测试总数' });
+    // 造 30 条：旧实现 limit=20 时 total 会错报成 20
+    for (let i = 0; i < 30; i++) {
+      const d = String(10 + i).padStart(2, '0');
+      await service.saveRun(mkRun(bot.id, 'run_h' + i, '2026-11-' + d + 'T00:00:00.000Z') as any);
+    }
+
+    const { body } = await call('GET', '/_dsh-bot/runs/aggregate?limit=20');
+    const v = body.value;
+    expect(v.runs.length).toBe(20);      // 本次只回传窗口内的
+    expect(v.total).toBe(30);            // 但总数必须是真实的
+    expect(v.truncated).toBe(true);
+    expect(v.byBot[bot.id].total).toBe(30);
+  });
+
+  it('limit 足够大时应能取回全部历史', async () => {
+    const bot = await service.create({ name: '全量', role: '测试全量' });
+    for (let i = 0; i < 30; i++) {
+      const d = String(10 + i).padStart(2, '0');
+      await service.saveRun(mkRun(bot.id, 'run_a' + i, '2026-11-' + d + 'T00:00:00.000Z') as any);
+    }
+
+    const { body } = await call('GET', '/_dsh-bot/runs/aggregate?limit=100');
+    expect(body.value.runs.length).toBe(30);
+    expect(body.value.total).toBe(30);
+    expect(body.value.truncated).toBe(false);
+  });
+});
