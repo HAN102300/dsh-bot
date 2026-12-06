@@ -474,6 +474,25 @@ function injectStyle() {
   cursor: pointer; margin-top: 1px; display: inline-block;
 }
 
+/* 记忆行的编辑/删除动作（issue #7 问题 3）。
+   用 --c-link 与「展开」同色系，删除用警示色但压暗，避免在长列表里过于刺眼。 */
+.${NS}-c-mem-acts {
+  display: flex; gap: 10px; margin-top: 2px;
+}
+.${NS}-c-mem-acts .${NS}-c-mem-more.danger {
+  color: var(--dsw-alias-label-secondary);
+}
+.${NS}-c-mem-acts .${NS}-c-mem-more.danger:hover {
+  color: var(--c-danger, #d9534f);
+}
+
+/* 记忆编辑面板 */
+.${NS}-c-memeditor {
+  padding: 10px 16px 12px;
+  border-top: 0.5px solid var(--c-stroke);
+  background: color-mix(in srgb, var(--c-l1) 30%, transparent);
+}
+
 /* 卡片底栏：显示 N/M + 查看全部 */
 .${NS}-c-memfoot {
   display: flex; align-items: center; gap: 10px;

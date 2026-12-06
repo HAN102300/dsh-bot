@@ -389,3 +389,57 @@ describe('运行记录总数（/runs/aggregate total）', () => {
     expect(body.value.truncated).toBe(false);
   });
 });
+// ============================================================
+// issue #7 问题 3：记忆可人工维护
+// ============================================================
+
+describe('记忆维护接口（issue #7 问题 3）', () => {
+  it('可以新增、编辑、删除事实与偏好', async () => {
+    const bot = await service.create({ name: '记忆维护', role: '测试记忆' });
+
+    // 新增事实
+    let res = await call('POST', '/_dsh-bot/memory/update', {
+      botId: bot.id, op: 'add', kind: 'fact', text: '10-12 的账单已处理',
+    });
+    expect(res.status).toBe(200);
+    expect(res.body.value.semantic.facts).toContain('10-12 的账单已处理');
+
+    // 新增偏好
+    res = await call('POST', '/_dsh-bot/memory/update', {
+      botId: bot.id, op: 'add', kind: 'preference', text: '只提醒未读邮件',
+    });
+    expect(res.status).toBe(200);
+    expect(res.body.value.semantic.preferences).toContain('只提醒未读邮件');
+
+    // 编辑事实
+    res = await call('POST', '/_dsh-bot/memory/update', {
+      botId: bot.id, op: 'update', kind: 'fact', index: 0, text: '10-12 的账单已处理（已确认）',
+    });
+    expect(res.status).toBe(200);
+    expect(res.body.value.semantic.facts[0]).toBe('10-12 的账单已处理（已确认）');
+
+    // 删除偏好
+    res = await call('POST', '/_dsh-bot/memory/update', {
+      botId: bot.id, op: 'remove', kind: 'preference', index: 0,
+    });
+    expect(res.status).toBe(200);
+    expect(res.body.value.semantic.preferences).not.toContain('只提醒未读邮件');
+  });
+
+  it('重复新增同一条应幂等，不产生重复项', async () => {
+    const bot = await service.create({ name: '幂等', role: '测试幂等' });
+    const arg = { botId: bot.id, op: 'add', kind: 'fact', text: '同一条' };
+    await call('POST', '/_dsh-bot/memory/update', arg);
+    const res = await call('POST', '/_dsh-bot/memory/update', arg);
+    expect(res.body.value.semantic.facts.filter((x: string) => x === '同一条').length).toBe(1);
+  });
+
+  it('index 越界应报错而不是静默写坏', async () => {
+    const bot = await service.create({ name: '越界', role: '测试越界' });
+    const res = await call('POST', '/_dsh-bot/memory/update', {
+      botId: bot.id, op: 'remove', kind: 'fact', index: 99,
+    });
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('INVALID_ARGS');
+  });
+});

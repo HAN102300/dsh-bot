@@ -831,6 +831,25 @@ function injectStyle() {
   cursor: pointer; margin-top: 1px; display: inline-block;
 }
 
+/* 记忆行的编辑/删除动作（issue #7 问题 3）。
+   用 --c-link 与「展开」同色系，删除用警示色但压暗，避免在长列表里过于刺眼。 */
+.${NS}-c-mem-acts {
+  display: flex; gap: 10px; margin-top: 2px;
+}
+.${NS}-c-mem-acts .${NS}-c-mem-more.danger {
+  color: var(--dsw-alias-label-secondary);
+}
+.${NS}-c-mem-acts .${NS}-c-mem-more.danger:hover {
+  color: var(--c-danger, #d9534f);
+}
+
+/* 记忆编辑面板 */
+.${NS}-c-memeditor {
+  padding: 10px 16px 12px;
+  border-top: 0.5px solid var(--c-stroke);
+  background: color-mix(in srgb, var(--c-l1) 30%, transparent);
+}
+
 /* 卡片底栏：显示 N/M + 查看全部 */
 .${NS}-c-memfoot {
   display: flex; align-items: center; gap: 10px;
@@ -3570,8 +3589,9 @@ window.__ModuleLoader__.load({
         function parseMemoryEntry(text, kind) {
           const raw = String(text ?? '').trim();
           const m = raw.match(/^\[(\d{2}-\d{2}) (\d{2}:\d{2})\]\s*/);
-          if (m) return { day: m[1], time: m[2], body: raw.slice(m[0].length), kind };
-          return { day: null, time: null, body: raw, kind };
+          // raw 保留完整原文：删除/编辑时要按它回到源数组里定位（见 indexIn）
+          if (m) return { day: m[1], time: m[2], body: raw.slice(m[0].length), kind, raw };
+          return { day: null, time: null, body: raw, kind, raw };
         }
 
         /** 语义记忆 → 行数组（事实在前、偏好在后，各自保持写入顺序） */
@@ -3629,7 +3649,7 @@ window.__ModuleLoader__.load({
         }
 
         /** 一行：时间 | 圆点 | 正文（两行截断，点击展开） */
-        function MemRow({ entry, query }) {
+        function MemRow({ entry, query, editable, onEdit, onRemove, saving }) {
           const [open, setOpen] = React.useState(false);
           const [clipped, setClipped] = React.useState(false);
           const textRef = React.useRef(null);
@@ -3673,6 +3693,31 @@ window.__ModuleLoader__.load({
                     'span',
                     { className: NS + '-c-mem-more', onClick: () => setOpen((v) => !v) },
                     open ? '收起' : '展开',
+                  )
+                : null,
+              editable
+                ? h(
+                    'span',
+                    { className: NS + '-c-mem-acts' },
+                    h(
+                      'span',
+                      {
+                        className: NS + '-c-mem-more',
+                        onClick: () => !saving && onEdit(entry),
+                      },
+                      '编辑',
+                    ),
+                    h(
+                      'span',
+                      {
+                        className: NS + '-c-mem-more danger',
+                        onClick: () => {
+                          if (saving) return;
+                          if (confirm('删除这条记忆？删除后它不会再出现在系统提示里。')) onRemove(entry);
+                        },
+                      },
+                      '删除',
+                    ),
                   )
                 : null,
             ),
@@ -3794,12 +3839,52 @@ window.__ModuleLoader__.load({
           );
         }
 
-        function BotMemoryCard({ semantic, limit }) {
+        function BotMemoryCard({ semantic, limit, bot, onChanged, busy }) {
           const rows = memoryRows(semantic);
           const [order, setOrder] = React.useState('newest');
           const [openAll, setOpenAll] = React.useState(false);
           const [atBottom, setAtBottom] = React.useState(false);
           const scrollRef = React.useRef(null);
+          // ⭐ v0.3.13（issue #7 问题 3）：此前记忆只能由程序写入，用户想说
+          //   「这事处理过了，别再提醒」只能塞进「附加说明」。现在卡片里可以直接
+          //   增/改/删事实与偏好，写的就是被注入系统提示的 semantic.json。
+          const [editing, setEditing] = React.useState(null); // {kind,index,text}
+          const [draft, setDraft] = React.useState('');
+          const [saving, setSaving] = React.useState(false);
+
+          const canEdit = !!(bot && bot.id && onChanged);
+
+          /**
+           * 行 -> 源数组下标。
+           * rows 是「facts 在前、preferences 在后」拼出来的，而记忆正文前面可能带
+           * "[MM-DD HH:mm] " 前缀，所以按**完整原文**在源数组里找，比用行号稳妥
+           * （排序会打乱顺序，行号对不上）。
+           */
+          const indexIn = (e) => {
+            const src = e.kind === 'preference' ? (semantic?.preferences ?? []) : (semantic?.facts ?? []);
+            const want = e.raw != null ? String(e.raw) : e.body;
+            const i = src.findIndex((x) => String(x) === want);
+            if (i >= 0) return i;
+            // 退回「按正文匹配」：万一原文被改写，至少还能定位
+            return src.findIndex((x) => parseMemoryEntry(x, e.kind).body === e.body);
+          };
+
+          const submit = async (op, kind, index, text) => {
+            setSaving(true);
+            try {
+              const j = await cpost('/memory/update', {
+                botId: bot.id, op, kind, index, text,
+              });
+              if (!j?.ok) throw new Error(j?.message || '保存失败');
+              setEditing(null);
+              setDraft('');
+              if (onChanged) onChanged();
+            } catch (e) {
+              alert('保存记忆失败：' + String(e?.message ?? e));
+            } finally {
+              setSaving(false);
+            }
+          };
 
           const sorted = sortMemoryRows(rows, order);
           const preview = limit ? sorted.slice(0, limit) : sorted;
@@ -3832,6 +3917,13 @@ window.__ModuleLoader__.load({
                     'div',
                     { className: NS + '-c-empty' },
                     h('p', null, '还没有沉淀下来的事实。跑几轮后，他会记住稳定的结论。'),
+                    canEdit
+                      ? h(
+                          CLink,
+                          { onClick: () => { setEditing({ kind: 'fact', entry: null }); setDraft(''); } },
+                          '＋ 手动添加一条',
+                        )
+                      : null,
                   )
                 : h(
                     'div',
@@ -3839,7 +3931,20 @@ window.__ModuleLoader__.load({
                     h(
                       'div',
                       { className: NS + '-c-memscroll', ref: scrollRef, onScroll },
-                      preview.map((r, i) => h(MemRow, { key: i, entry: r })),
+                      preview.map((r, i) =>
+                        h(MemRow, {
+                          key: i,
+                          entry: r,
+                          editable: canEdit,
+                          saving,
+                          // rows 是 facts+prefs 拼起来的，索引要换算回各自的数组
+                          onEdit: (e) => {
+                            setEditing({ kind: e.kind, entry: e });
+                            setDraft(e.body);
+                          },
+                          onRemove: (e) => submit('remove', e.kind === 'preference' ? 'preference' : 'fact', indexIn(e), ''),
+                        }),
+                      ),
                     ),
                   ),
             ),
@@ -3855,7 +3960,68 @@ window.__ModuleLoader__.load({
                       : '共 ' + rows.length + ' 条 · 可滚动查看',
                   ),
                   h('span', { className: 'grow' }),
+                  canEdit
+                    ? h(
+                        CLink,
+                        { onClick: () => { setEditing({ kind: 'fact', entry: null }); setDraft(''); } },
+                        '＋ 新增记忆',
+                      )
+                    : null,
                   h(CLink, { onClick: () => setOpenAll(true) }, '查看全部 ' + rows.length + ' 条 →'),
+                )
+              : null,
+            // 编辑面板：/memory/update 直接写 semantic.json（即被注入系统提示的那份）
+            editing
+              ? h(
+                  'div',
+                  { className: NS + '-c-memeditor' },
+                  h(
+                    'div',
+                    { className: NS + '-c-memfoot' },
+                    h('span', null, editing.entry ? '编辑记忆' : '新增记忆'),
+                    h('span', { className: 'grow' }),
+                    h(CLink, { onClick: () => { setEditing(null); setDraft(''); } }, '取消'),
+                  ),
+                  h('textarea', {
+                    className: NS + '-c-input',
+                    style: { width: '100%', minHeight: 64, resize: 'vertical', marginTop: 6 },
+                    value: draft,
+                    placeholder: '一句话事实，例如「10-12 的账单已处理，不用再提醒」',
+                    onChange: (e) => setDraft(e.target.value),
+                  }),
+                  h(
+                    'div',
+                    { style: { display: 'flex', gap: 6, marginTop: 6, alignItems: 'center' } },
+                    h(
+                      CBtn,
+                      {
+                        size: 'sm',
+                        kind: 'primary',
+                        disabled: saving || !draft.trim(),
+                        onClick: () =>
+                          submit(
+                            editing.entry ? 'update' : 'add',
+                            editing.kind,
+                            editing.entry ? indexIn(editing.entry) : -1,
+                            draft.trim(),
+                          ),
+                      },
+                      saving ? '保存中…' : '保存',
+                    ),
+                    h(
+                      'select',
+                      {
+                        className: NS + '-c-input',
+                        style: { width: 110 },
+                        value: editing.kind,
+                        disabled: !!editing.entry,
+                        onChange: (e) => setEditing({ ...editing, kind: e.target.value }),
+                      },
+                      h('option', { value: 'fact' }, '事实'),
+                      h('option', { value: 'preference' }, '偏好'),
+                    ),
+                    h('span', { className: NS + '-c-card-count' }, '会进入系统提示'),
+                  ),
                 )
               : null,
             openAll ? h(MemoryModal, { rows, order, onClose: () => setOpenAll(false) }) : null,
@@ -3863,7 +4029,7 @@ window.__ModuleLoader__.load({
         }
 
         // ---------- 概览 ----------
-        function BotOverview({ bot, detail, act, busy, onDetail, onForm, onOpenRun }) {
+        function BotOverview({ bot, detail, act, busy, onDetail, onForm, onOpenRun, onChanged }) {
           const badge = cBotBadge(bot);
           return h(
             'div',
@@ -3901,7 +4067,7 @@ window.__ModuleLoader__.load({
             h(BotSituation, { bot, detail, act, busy, onForm }),
             h(BotGoalCard, { bot, detail, busy, onForm }),
             h(BotRunsCard, { runs: detail?.runs ?? [], preview: true, onAll: onDetail, onOpen: onOpenRun, botName: bot.name }),
-            h(BotMemoryCard, { semantic: detail?.semantic, limit: 3 }),
+            h(BotMemoryCard, { semantic: detail?.semantic, limit: 3, bot, onChanged, busy }),
           );
         }
 
@@ -4601,7 +4767,7 @@ window.__ModuleLoader__.load({
             h(BotSituation, { bot, detail, act, busy, onForm }),
             h(BotGoalCard, { bot, detail, busy, onForm }),
             h(BotRunsCard, { runs: detail?.runs ?? [], preview: false, onAll: onAllRuns, onOpen: onOpenRun, botName: bot.name }),
-            h(BotMemoryCard, { semantic: detail?.semantic }),
+            h(BotMemoryCard, { semantic: detail?.semantic, bot: full, onChanged, busy }),
             h(BotRoutinesCard, { bot, routines: detail?.routines ?? [], busy, onChanged }),
             h(BotConfigCard, { bot: full, detail, busy, onSave: onSaveConfig }),
             h(BotNotifyCard, { bot: full, busy, onChanged }),
@@ -5205,6 +5371,7 @@ window.__ModuleLoader__.load({
                   onDetail: () => setDetailView(true),
                   onForm: setForm,
                   onOpenRun: setOpenRun,
+                  onChanged: () => { if (selected?.id) void loadDetail(selected.id); },
                 })),
               )
             : h(

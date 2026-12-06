@@ -22,7 +22,7 @@ import {
   evalAssert,
   type Routine,
 } from '../../src/routine/schema.js';
-import { RoutineRunner, buildSystemPrompt } from '../../src/routine/runner.js';
+import { RoutineRunner, buildSystemPrompt, pickFact } from '../../src/routine/runner.js';
 import { computeCostCny, isPeakHour } from '../../src/llm/bridge.js';
 import { parseYaml, stringifyYaml } from '../../src/tools/yaml.js';
 import type { RunUsage } from '../../src/types.js';
@@ -1185,5 +1185,60 @@ describe('dry-run 拦截文案（issue #5）', () => {
     // 关键：必须明确告诉模型「拿不到数据是预期的」+「立即总结，别重试」
     expect(blocked).toContain('拿不到任何返回数据');
     expect(blocked).toContain('不要重复调用');
+  });
+});
+// ============================================================
+// issue #7：记忆提炼与注入顺序
+// ============================================================
+
+describe('pickFact（issue #7 问题 1）', () => {
+  it('优先用自评 note，而不是报告开场白', () => {
+    const output = [
+      '我检查了收件箱并读了关键邮件的全文。当前状态如下：',
+      '- 有一封来自财务的账单需要处理',
+    ].join('\n');
+    // 旧实现取第一行 -> 得到开场白（无信息量）
+    expect(pickFact('发现 1 封待处理账单：10-12 到期', output)).toBe('发现 1 封待处理账单：10-12 到期');
+    // 没有 note 时才退回正文，且必须跳过以冒号结尾的引导句
+    expect(pickFact(undefined, output)).toBe('有一封来自财务的账单需要处理');
+  });
+
+  it('note 是占位词时退回正文', () => {
+    const output = '本轮无事可做。';
+    expect(pickFact('ok', output)).toBe('本轮无事可做。');
+  });
+
+  it('全是引导句时退回第一行，不返回空', () => {
+    const output = '我检查了收件箱（未读 7 封）情况如下：\n以下是明细：';
+    expect(pickFact(undefined, output)).toBe('我检查了收件箱（未读 7 封）情况如下：');
+  });
+});
+// ============================================================
+// issue #7 问题 2：注入的必须是「最新」的事实
+// ============================================================
+
+describe('记忆注入顺序（issue #7 问题 2）', () => {
+  it('事实超过 8 条时注入最新的 8 条，而不是最旧的', async () => {
+    const bot = await service.create({ name: '注入顺序', role: '测试注入' });
+    for (let i = 1; i <= 12; i++) await service.addFact(bot.id, `事实-${i}`);
+
+    const sem = await service.getSemantic(bot.id);
+    await service.setSemantic(bot.id, { ...sem, preferences: ['偏好-A'] });
+
+    const r = new RoutineRunner({
+      service,
+      llm: async () => ({ text: 'ok', usage: zeroUsage() }),
+      tools: { has: () => true, call: async () => ({ ok: true }) },
+      newId: (p: string) => `${p}_x`,
+      nowIso: () => new Date().toISOString(),
+    } as any);
+
+    const ctx = await (r as any).buildPromptContext(bot.id);
+    const facts = ctx.facts as string[];
+
+    expect(facts[0]).toBe('偏好-A');   // 偏好仍在前
+    expect(facts).toContain('事实-12'); // 最新的必须在
+    expect(facts).not.toContain('事实-1'); // 最旧的不该挤掉最新的
+    expect(facts.length).toBe(8);
   });
 });

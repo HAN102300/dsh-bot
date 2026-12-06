@@ -409,8 +409,17 @@ export class RoutineRunner {
 
     try {
       const semantic = await this.deps.service.getSemantic(botId);
-      // 偏好优先（它是长期稳定的），其次事实
-      ctx.facts = [...semantic.preferences, ...semantic.facts].slice(0, 8);
+      // ⭐ v0.3.13 修复（issue #7 问题 2）：这里原本是
+      //      [...preferences, ...facts].slice(0, 8)
+      //    而 addFact 是**追加**到末尾（新事实在最后）。两者一叠加，
+      //    事实超过 8 条后，注入进系统提示的永远是**最早的 8 条**，
+      //    最新的发现反而看不到 —— 常驻 Bot 每 30 分钟一轮，一天就超。
+      //    现在：偏好（长期稳定，通常很少）优先且全取，事实取**最新**的，
+      //    总数仍受 8 条上限约束，且顺序按「新 -> 旧」，越近越靠前。
+      const MAX_FACTS = 8;
+      const prefs = semantic.preferences ?? [];
+      const recentFacts = [...(semantic.facts ?? [])].reverse();
+      ctx.facts = [...prefs, ...recentFacts].slice(0, MAX_FACTS);
     } catch {
       /* 无记忆 */
     }
@@ -1193,9 +1202,15 @@ export class RoutineRunner {
 
     await this.recordMemory(botId, record, `执行任务「${task.slice(0, 60)}」`, 'task');
 
-    // ⭐ 结果蒸馏：真实成功运行的首行产出进 semantic.facts，
+    // ⭐ 结果蒸馏：真实成功运行的产出进 semantic.facts，
     //    供「他知道什么」面板与后续轮次的系统提示使用。
-    //    为什么只取首行：产出是面向用户的报告，首行是结论（总览）；
+    //    ⚠️ v0.3.13 修复（issue #7 问题 1）：这里原本取「第一个非标题、
+    //    非表格、非代码块的行」，理由是「产出首行是结论」。
+    //    真机上是反的——模型报告几乎都以开场白起头（「…当前状态如下：」），
+    //    重点在后面的列表里。于是每条事实都是一句没有信息量的引导句，
+    //    用户在记忆卡片里看不出 Bot 发现了什么，下一轮读到的也是这些开场白。
+    //    现在优先用本轮自评的 note（它本来就是受控的「一句话进展」），
+    //    取不到才退回正文，并跳过以冒号结尾的引导句。
     //    为什么要去重+上限：同任务每轮产出高度相似，不去重 facts 会膨胀。
     //    仅 goal/schedule 触发的常驻轮次蒸馏——手动点「执行」是人在场
     //    的试探，不值得污染长期记忆。
@@ -1208,15 +1223,12 @@ export class RoutineRunner {
         const llmStep = record.steps.find((s) => s.kind === 'llm') as
           | { result?: { output?: unknown } }
           | undefined;
-        const out = llmStep?.result?.output;
-        if (typeof out === 'string' && out.trim()) {
-          const firstLine =
-            out
-              .split('\n')
-              .map((l) => l.trim())
-              .find((l) => l && !l.startsWith('#') && !l.startsWith('|') && !l.startsWith('```')) ?? '';
-          const fact = firstLine.slice(0, 120);
-          if (fact) await this.deps.service.addFact(botId, `[${record.startedAt.slice(5, 16).replace('T', ' ')}] ${fact}`);
+        const fact = pickFact(record.goalAssessment?.note, llmStep?.result?.output);
+        if (fact) {
+          await this.deps.service.addFact(
+            botId,
+            `[${record.startedAt.slice(5, 16).replace('T', ' ')}] ${fact}`,
+          );
         }
       } catch {
         // 蒸馏失败不影响运行本身
@@ -1339,6 +1351,55 @@ export class RoutineRunner {
 // 辅助
 // ============================================================
 
+/**
+ * 从一轮运行里挑出「值得记住的一句话」（issue #7 问题 1）。
+ *
+ * 旧实现取产出的第一个非标题/非表格/非代码块行，假定首行是结论 ——
+ * 但真机产出几乎都以开场白起头（「…当前状态如下：」），于是记忆里全是
+ * 没有信息量的引导句。
+ *
+ * 现在的优先级：
+ *   1. 本轮自评的 note（本来就是受控的一句话进展，最可靠）
+ *   2. 正文里第一个「像结论」的行：跳过表格/代码/标题/短横线列表标记，
+ *      并跳过以冒号结尾的引导句
+ */
+export function pickFact(note: unknown, output: unknown): string {
+  const clean = (s: string) =>
+    s
+      .replace(/^[-*•]\s*/, '')
+      .replace(/\*\*/g, '')
+      .trim();
+
+  if (typeof note === 'string') {
+    const n = clean(note);
+    // 自评 note 常写「ok」「无」之类占位，不值得记忆
+    if (n && n.length >= 6 && !/^(ok|done|无|没有|none|n\/a)[。.!！]?$/i.test(n)) {
+      return n.slice(0, 120);
+    }
+  }
+
+  if (typeof output !== 'string') return '';
+
+  const lines = output
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => l && !l.startsWith('#') && !l.startsWith('|') && !l.startsWith('```'));
+
+  for (const raw of lines) {
+    const l = clean(raw);
+    if (!l) continue;
+    if (l.length < 6) continue;
+    // 引导句：以中/英文冒号结尾，或明显是「如下/以下」的过渡句
+    if (/[:：]$/.test(l)) continue;
+    if (/(如下|以下|罗列|summary below)[。.]?$/i.test(l)) continue;
+    return l.slice(0, 120);
+  }
+
+  // 全是引导句时，退回第一条，总比什么都不记好
+  const first = clean(lines[0] ?? '');
+  return first.slice(0, 120);
+}
+
 function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
 }
@@ -1439,6 +1500,11 @@ export function buildSystemPrompt(
 
   if (ctx?.facts?.length) {
     volatile.push(``, `# 你记得的事`);
+    // 上限仍是 8（防止提示膨胀），但**顺序**由上游决定：
+    // buildPromptContext 已按「偏好在前、事实新的在前」排好，所以切前 8 条
+    // 得到的是最相关的那批，而不是像旧版那样按写入顺序切出最旧的 8 条。
+    // ⚠️ issue #7 问题 2 的 bug 在顺序（上游 slice(0,8) 取到最旧），不在这里；
+    //    这里保留截断只是防御其他调用方传入超长数组。
     for (const f of ctx.facts.slice(0, 8)) volatile.push(`- ${f}`);
   }
 

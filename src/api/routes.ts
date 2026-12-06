@@ -1341,6 +1341,88 @@ export function makeBotApiRoutes(
     },
 
 
+
+    // ---------- 记忆维护（issue #7 问题 3） ----------
+    // 背景：面板只展示 semantic.json 里的 facts/preferences，且这两项会被注入
+    // 系统提示；但此前**没有任何写入入口** —— bot_memory_add 工具写的是
+    // memory.jsonl（情节记忆），两者是不同的文件。于是用户想说「这事处理过了，
+    // 别再提醒」时，记忆功能派不上用场，只能塞进「附加说明」。
+    {
+      kind: 'exact',
+      path: `${API_PREFIX}/memory/update`,
+      handler: async (req, res) => {
+        if (req.method !== 'POST') {
+          writeJson(res, 405, { ok: false, code: 'METHOD_NOT_ALLOWED' });
+          return;
+        }
+        const body = (await readJsonBody(req)) as any;
+        const botId = String(body?.botId ?? '');
+        if (!botId) {
+          writeJson(res, 400, { ok: false, code: 'INVALID_ARGS', message: '缺少 botId' });
+          return;
+        }
+        // op: add | update | remove
+        const op = String(body?.op ?? 'add');
+        // kind: fact | preference
+        const kind = String(body?.kind ?? 'fact');
+        if (kind !== 'fact' && kind !== 'preference') {
+          writeJson(res, 400, {
+            ok: false,
+            code: 'INVALID_ARGS',
+            message: 'kind 必须是 fact 或 preference',
+          });
+          return;
+        }
+        if (!['add', 'update', 'remove'].includes(op)) {
+          writeJson(res, 400, {
+            ok: false,
+            code: 'INVALID_ARGS',
+            message: 'op 必须是 add / update / remove',
+          });
+          return;
+        }
+        const text = typeof body?.text === 'string' ? body.text.trim() : '';
+        if (op !== 'remove' && !text) {
+          writeJson(res, 400, { ok: false, code: 'INVALID_ARGS', message: '缺少 text' });
+          return;
+        }
+        try {
+          const semantic = await service.getSemantic(botId);
+          const key = kind === 'preference' ? 'preferences' : 'facts';
+          const arr = [...((semantic as any)[key] ?? [])] as string[];
+          const index = Number(body?.index);
+
+          if (op === 'add') {
+            if (arr.some((x) => x === text)) {
+              writeJson(res, 200, { ok: true, value: { semantic, unchanged: true } });
+              return;
+            }
+            arr.push(text);
+          } else {
+            if (!Number.isInteger(index) || index < 0 || index >= arr.length) {
+              writeJson(res, 400, {
+                ok: false,
+                code: 'INVALID_ARGS',
+                message: `index 越界（当前 ${arr.length} 条）`,
+              });
+              return;
+            }
+            if (op === 'update') arr[index] = text;
+            else arr.splice(index, 1);
+          }
+
+          // facts 保留最近 50 条，与 addFact 的上限保持一致，避免人工添加把提示撑爆
+          const next = {
+            ...semantic,
+            [key]: key === 'facts' ? arr.slice(-50) : arr,
+          };
+          await service.setSemantic(botId, next as any);
+          writeJson(res, 200, { ok: true, value: { semantic: next } });
+        } catch (e) {
+          writeError(res, e);
+        }
+      },
+    },
     {
       kind: 'exact',
       path: `${API_PREFIX}/runs/clear`,

@@ -1374,4 +1374,37 @@ console.log(
   console.log('✅ issue #6：详情重载 / 开关可见 / 已处理好带说明');
 }
 
+// ============================================================
+// 第 24 组：issue #7 记忆可维护
+// ============================================================
+{
+  const src = fs.readFileSync(
+    path.join(__dirname, '..', 'src', 'client', 'bundle.js'),
+    'utf8',
+  );
+
+  // 记忆卡必须能发起写请求（此前只能由程序写入，用户无法维护）
+  if (!src.includes('/memory/update')) {
+    console.log('❌ 记忆卡没接 /memory/update —— 记忆只能由程序写入，用户无法维护（issue #7 问题 3）');
+    process.exit(1);
+  }
+  // 记忆卡必须拿到 onChanged，否则改完不刷新（用户以为没保存成功）
+  const memCalls = src.match(/h\(BotMemoryCard, \{[^}]*\}\)/g) ?? [];
+  if (memCalls.length === 0) {
+    console.log('❌ 找不到 BotMemoryCard 调用');
+    process.exit(1);
+  }
+  const noRefresh = memCalls.filter((c) => !c.includes('onChanged'));
+  if (noRefresh.length) {
+    console.log('❌ BotMemoryCard 没传 onChanged，改完记忆不会刷新: ' + noRefresh[0].slice(0, 80));
+    process.exit(1);
+  }
+  // 删除/编辑要回到**源数组**定位：列表排序会打乱行号，不能拿行号当索引
+  if (!src.includes('kind, raw }')) {
+    console.log('❌ parseMemoryEntry 没保留 raw —— 删除/编辑无法定位到源数组（排序会打乱行号）');
+    process.exit(1);
+  }
+  console.log('✅ issue #7：记忆可编辑 / 可删除 / 保留 raw 定位');
+}
+
 console.log('\n=== 全部通过 ===');
