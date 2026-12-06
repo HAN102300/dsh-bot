@@ -1028,17 +1028,28 @@ select.${NS}-c-input { appearance: auto; }
 
 /* 开关 / 设置行 */
 .${NS}-c-switch {
-  width: 38px; height: 22px; border-radius: 999px; border: 0; padding: 0;
-  background: var(--c-layer3, var(--dsw-alias-bg-layer-3, rgba(255,255,255,.14))); position: relative; cursor: pointer; flex: none;
-  transition: background .15s ease;
+  width: 38px; height: 22px; border-radius: 999px; padding: 0;
+  /* ⚠️ 关闭态不能用 --c-layer3：它指向 bg-layer-3，而浅色主题下该令牌就是
+     #ffffff，与卡片底色完全一致；再配白色 knob，整个开关等于隐形（issue #6-2）。
+     改用「主文字色 22% 混合」做底色 + 一条边框，深浅两个主题都能看见。 */
+  border: 1px solid var(--c-l2b);
+  background: color-mix(in srgb, var(--c-l1) 22%, transparent);
+  position: relative; cursor: pointer; flex: none;
+  transition: background .15s ease, border-color .15s ease;
 }
 .${NS}-c-switch .knob {
-  position: absolute; top: 3px; left: 3px; width: 16px; height: 16px;
-  border-radius: 999px; background: var(--dsw-alias-switch-thumb, #ffffff);
+  position: absolute; top: 2px; left: 2px; width: 16px; height: 16px;
+  border-radius: 999px;
+  /* knob 跟着主题反转：深色主题给浅色 knob，浅色主题给白色 knob 时会糊在轨道上。 */
+  background: var(--dsw-alias-switch-thumb, #ffffff);
+  box-shadow: 0 1px 2px rgba(0,0,0,.28);
   transition: left .15s ease;
 }
-.${NS}-c-switch.on { background: var(--c-brand, var(--dsw-alias-brand-primary, #e0745c)); }
-.${NS}-c-switch.on .knob { left: 19px; }
+.${NS}-c-switch.on {
+  background: var(--c-brand, var(--dsw-alias-brand-primary, #e0745c));
+  border-color: transparent;
+}
+.${NS}-c-switch.on .knob { left: 17px; }
 .${NS}-c-switch:disabled { opacity: .45; cursor: not-allowed; }
 
 .${NS}-c-setting { display: flex; align-items: center; gap: 16px; padding: 10px 0; border-top: 1px solid var(--c-stroke); }
@@ -3319,7 +3330,11 @@ window.__ModuleLoader__.load({
                   size: 'sm',
                   kind: 'primary',
                   disabled: busy,
-                  onClick: () => act('goalUnblock', bot),
+                  // ⭐ 走表单而不是直接 unblock：unblock 表单（60-forms.js）和
+                  //    /goal/unblock 的 note 参数都已经存在，只是这里没接上，
+                  //    导致 Bot 只知道「被解除了」，不知道人是怎么处理的，
+                  //    下一轮往往重复报告同一件事（issue #6-3）。说明可留空。
+                  onClick: () => onForm({ kind: 'unblock', botId: bot.id, botName: bot.name }),
                 }, '已处理好'),
                 h(CBtn, {
                   key: 'g',
@@ -5177,7 +5192,12 @@ window.__ModuleLoader__.load({
                   selectedId: selected.id,
                   onSelect: (id) => {
                     setSel(id);
-                    setDetail(null);
+                    // ⭐ 点「当前已选中的同一个 Bot」时 id 不变，loadDetail 的
+                    //    useEffect 依赖数组只有 selected?.id，不会重新触发；
+                    //    若这里再 setDetail(null)，详情就永久停在「正在读取」。
+                    //    同 id 直接重载，其余情况走 effect。
+                    if (id === selected?.id) void loadDetail(id);
+                    else setDetail(null);
                   },
                   onCreate: () => setForm({ kind: 'createBot' }),
                   fill: true,
@@ -5240,7 +5260,12 @@ window.__ModuleLoader__.load({
                       {
                         kind: 'ghost',
                         icon: h(IconRefresh, { size: 14, spinning: busy }),
-                        onClick: () => void refresh(),
+                        // 刷新要连详情一起重载：只拉列表时，详情若因任何原因为空
+                        // （例如上面那个同 id 点击）用户就没有自救手段。
+                        onClick: () => {
+                          void refresh();
+                          if (selected?.id) void loadDetail(selected.id);
+                        },
                         disabled: busy,
                       },
                       '刷新',

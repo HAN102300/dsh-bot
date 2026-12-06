@@ -240,3 +240,104 @@ describe('运行记录聚合（/runs/aggregate）', () => {
     expect(run.steps[0].result.output).toBe('');
   });
 });
+// ============================================================
+// issue #3：执行前检查遇到不可用模型应自动切换，而不是直接 400
+// ============================================================
+
+describe('执行前检查自动切换模型（issue #3）', () => {
+  const AVAILABLE = [
+    { provider: 'deepseek-official', models: ['deepseek-v4-pro'] },
+    { provider: 'deepseek-account', models: ['deepseek-flash'] },
+  ];
+
+  function makeRoutes(opts: { resolved: any; ran?: string[] }) {
+    const ran = opts.ran ?? [];
+    return makeBotApiRoutes(service as any, {
+      run: async (botId: string) => {
+        ran.push(botId);
+        return { id: 'run_ok', status: 'success' } as any;
+      },
+      getSettings: async () => null,
+      getGlobalSettings: async () => null,
+      saveSettings: async () => ({}),
+      getAvailableModels: async () => AVAILABLE,
+      resolveRunnableModel: async () => opts.resolved,
+    } as any) as any;
+  }
+
+  async function callRoute(rt: any[], method: string, url: string, body?: unknown) {
+    const route = rt.find((r: any) => r.path === url.split('?')[0]);
+    if (!route) throw new Error('route not found: ' + url);
+    const res: any = {
+      statusCode: 0,
+      headers: {} as Record<string, string>,
+      body: null,
+      setHeader(k: string, v: string) { this.headers[k] = v; },
+      end(raw: string) { this.body = raw ? JSON.parse(raw) : null; },
+    };
+    await route.handler(makeReq(method, url, body), res);
+    return { status: res.statusCode, body: res.body };
+  }
+
+  it('provider 不存在时应自动切换并继续执行，且回传 notice', async () => {
+    const ran: string[] = [];
+    const rt = makeRoutes({
+      resolved: { provider: 'deepseek-official', model: 'deepseek-v4-pro', fallbackUsed: true },
+      ran,
+    });
+    const bot = await service.create({ name: '默认模型', role: '测试自动切换' });
+    // 模拟真实场景：Bot 里写的是环境不存在的 deepseek
+    expect(bot.model.provider).toBe('deepseek');
+
+    const { status, body } = await callRoute(rt, 'POST', '/_dsh-bot/run', {
+      botId: bot.id,
+      dryRun: false,
+      confirm: true,
+    });
+
+    expect(status).toBe(200);
+    expect(body.ok).toBe(true);
+    expect(ran).toContain(bot.id);
+    expect(body.notice).toContain('已自动切换');
+    // 切换结果应落盘，避免下次执行又要再切一次
+    const after = await service.get(bot.id);
+    expect(after.model.provider).toBe('deepseek-official');
+    expect(after.model.model).toBe('deepseek-v4-pro');
+  });
+
+  it('解析不出可用模型时仍应按原逻辑报 400', async () => {
+    const rt = makeRoutes({ resolved: null });
+    const bot = await service.create({ name: '无解', role: '测试报错' });
+
+    const { status, body } = await callRoute(rt, 'POST', '/_dsh-bot/run', {
+      botId: bot.id,
+      dryRun: false,
+      confirm: true,
+    });
+
+    expect(status).toBe(400);
+    expect(body.code).toBe('PRECHECK_FAILED');
+  });
+
+  it('模型已可用时不应改写绑定', async () => {
+    const rt = makeRoutes({
+      resolved: { provider: 'deepseek-account', model: 'deepseek-flash', fallbackUsed: false },
+    });
+    const bot = await service.create({
+      name: '已可用',
+      role: '测试不改写',
+      model: { provider: 'deepseek-account', model: 'deepseek-flash' } as any,
+    });
+
+    const { status, body } = await callRoute(rt, 'POST', '/_dsh-bot/run', {
+      botId: bot.id,
+      dryRun: false,
+      confirm: true,
+    });
+
+    expect(status).toBe(200);
+    expect(body.notice).toBeUndefined();
+    const after = await service.get(bot.id);
+    expect(after.model.provider).toBe('deepseek-account');
+  });
+});

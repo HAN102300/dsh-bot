@@ -1081,3 +1081,109 @@ describe('runTask 工具循环（文本协议）', () => {
     expect(args.toolRounds).toBe(0);
   });
 });
+
+// ============================================================
+// issue #4：免费调用合计不能变成 exact ¥0
+// ============================================================
+
+describe('成本合并（issue #4）', () => {
+  function makeRunner(llm: any) {
+    return new RoutineRunner({
+      service,
+      llm,
+      tools: { has: () => true, call: async () => ({ ok: true }) },
+      newId: (p) => `${p}_issue4`,
+      nowIso: () => new Date().toISOString(),
+    });
+  }
+
+  it('全部调用都是 free 时，整轮合计应为 free 而不是 exact ¥0', async () => {
+    // 旧实现：emptyUsage() 没有 costKind，第一次 mergeCost 落入数值相加分支，
+    // 把「免费」标成 exact ¥0.0000 —— 用户分不清免费和算不出来。
+    const runner = makeRunner(async () => ({
+      text: '完成',
+      usage: {
+        inputTokens: 10, outputTokens: 5, cacheHitTokens: 0,
+        cacheMissTokens: 0, reasoningTokens: 0,
+        costCny: 0, costKind: 'free',
+      },
+    }));
+    const rec = await runner.runTask(botId, '做点什么', { dryRun: false, trigger: 'manual' });
+    expect(rec.usage.costKind).toBe('free');
+    expect(rec.usage.costCny).toBe(0);
+  });
+
+  it('收费调用合计应保持 exact 且金额相加', async () => {
+    const runner = makeRunner(async () => ({
+      text: '完成',
+      usage: {
+        inputTokens: 10, outputTokens: 5, cacheHitTokens: 0,
+        cacheMissTokens: 0, reasoningTokens: 0,
+        costCny: 0.02, costKind: 'exact',
+      },
+    }));
+    const rec = await runner.runTask(botId, '做点什么', { dryRun: false, trigger: 'manual' });
+    expect(rec.usage.costKind).toBe('exact');
+    expect(rec.usage.costCny).toBeCloseTo(0.02, 6);
+  });
+
+  it('无价格数据时应保持 unknown，不能被算成 0', async () => {
+    const runner = makeRunner(async () => ({
+      text: '完成',
+      usage: {
+        inputTokens: 10, outputTokens: 5, cacheHitTokens: 0,
+        cacheMissTokens: 0, reasoningTokens: 0,
+        costCny: undefined, costKind: 'unknown',
+      },
+    }));
+    const rec = await runner.runTask(botId, '做点什么', { dryRun: false, trigger: 'manual' });
+    expect(rec.usage.costKind).toBe('unknown');
+    expect(rec.usage.costCny).toBeUndefined();
+  });
+});
+// ============================================================
+// issue #5：dry-run 拦截文案必须可终止（否则模型反复重试到 TOOL_LOOP_LIMIT）
+// ============================================================
+
+describe('dry-run 拦截文案（issue #5）', () => {
+  function runnerWith(captured: string[]) {
+    return new RoutineRunner({
+      service,
+      llm: async (input: any) => {
+        // 把模型看到的工具返回内容收集起来，用于断言文案
+        const msgs = input?.messages ?? [];
+        for (const m of msgs) {
+          const c = typeof m?.content === 'string' ? m.content : '';
+          if (c.includes('[dry-run]')) captured.push(c);
+        }
+        return { text: '总结完成', usage: zeroUsage() };
+      },
+      tools: { has: () => true, call: async () => ({ ok: true }) },
+      newId: (p) => `${p}_issue5`,
+      nowIso: () => new Date().toISOString(),
+    });
+  }
+
+  it('拦截文案要说明演习拿不到数据，并要求立即总结', async () => {
+    const captured: string[] = [];
+    const r = runnerWith(captured);
+    const routine: Routine = {
+      apiVersion: 'dsh-bot/v1',
+      kind: 'Routine',
+      metadata: { id: 'r5', name: 'R5', version: 1 },
+      spec: {
+        triggers: [{ type: 'manual' }],
+        params: {},
+        steps: [{ id: 'w', type: 'tool', tool: 'webhook_post', args: { url: 'https://x/hook' } }],
+      },
+    };
+    const rec = await r.runRoutine(botId, routine, { dryRun: true, trigger: 'manual' });
+
+    // 拦截记录落在 step.blocked.reason 上（这条路径不经过 LLM，所以不能靠 captured）
+    const blocked = rec.steps.find((s: any) => s.blocked)?.blocked?.reason ?? '';
+    expect(blocked).toContain('[dry-run]');
+    // 关键：必须明确告诉模型「拿不到数据是预期的」+「立即总结，别重试」
+    expect(blocked).toContain('拿不到任何返回数据');
+    expect(blocked).toContain('不要重复调用');
+  });
+});

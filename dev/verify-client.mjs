@@ -1334,4 +1334,41 @@ console.log(
   console.log('✅ 链接色与记忆正文：与主题无关地可读（--c-link 有主文字色托底）');
 }
 
+// 23. ⭐ v0.3.13：issue #6 的三个面板交互缺陷
+{
+  const src = fs.readFileSync(
+    path.join(__dirname, '..', 'src', 'client', 'bundle.js'),
+    'utf8',
+  );
+
+  // 6-1 详情页：点已选中的同一个 Bot 不能把 detail 清空后不重载
+  if (!/if \(id === selected\?\.id\) void loadDetail\(id\);/.test(src)) {
+    console.log('❌ 详情页同 id 点击没有重载 detail——会永久停在「正在读取这个 Bot…」');
+    process.exit(1);
+  }
+
+  // 6-2 开关：关闭态不能用 --c-layer3（浅色主题下等于卡片底色，开关隐形）
+  const sw = src.slice(src.indexOf('-c-switch {'), src.indexOf('-c-switch {') + 400);
+  if (/background:\s*var\(--c-layer3/.test(sw)) {
+    console.log('❌ 开关关闭态仍用 --c-layer3——浅色主题下开关不可见');
+    process.exit(1);
+  }
+  if (!/color-mix\(in srgb, var\(--c-l1\)/.test(sw)) {
+    console.log('❌ 开关关闭态没有可对比的底色（应基于主文字色混合）');
+    process.exit(1);
+  }
+
+  // 6-3 「已处理好」必须走表单，而不是直接 unblock
+  if (/onClick: \(\) => act\('goalUnblock', bot\)/.test(src)) {
+    console.log('❌ 「已处理好」仍是直接 unblock——用户无法填写处理说明');
+    process.exit(1);
+  }
+  if (!/kind: 'unblock', botId: bot\.id, botName: bot\.name/.test(src)) {
+    console.log('❌ 「已处理好」没有接上 unblock 表单');
+    process.exit(1);
+  }
+
+  console.log('✅ issue #6：详情重载 / 开关可见 / 已处理好带说明');
+}
+
 console.log('\n=== 全部通过 ===');

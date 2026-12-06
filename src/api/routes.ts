@@ -215,6 +215,17 @@ export function makeBotApiRoutes(
     getSettingsOverrides?: (botId?: string) => Promise<string[]>;
     /** 诊断聚合（v0.3.5 刀 2）：四层状态，只读，端点自身永远 200 */
     doctor?: () => Promise<any>;
+    /**
+     * 运行时模型兜底（issue #3）：Bot 绑定的 provider 在当前环境不存在时，
+     * 解析出一个真实可用的 provider/model。返回 fallbackUsed 表示发生了切换。
+     */
+    resolveRunnableModel?: (bot: any) => Promise<{
+      provider: string;
+      model: string;
+      reasoningEffort?: string;
+      fallbackUsed?: boolean;
+      note?: string;
+    } | null>;
   },
 ): BotApiRoute[] {
   const routes: BotApiRoute[] = [
@@ -584,27 +595,57 @@ export function makeBotApiRoutes(
         //    用户点「执行」会跑一轮然后拿到 EMPTY_OUTPUT，
         //    既浪费时间又看不出原因。
         //    这里把三类前置条件都查一遍，一次性说清。
+        // 自动化模型切换的说明文案（issue #3）；executedRun 用于在响应里回传。
+        let autoSwitched = '';
         try {
           const problems: string[] = [];
 
           const bot = await service.get(String(body.botId));
           const known = (await runAction.getAvailableModels?.()) ?? [];
+          // ⭐ 模型不存在时不再直接 400（issue #3）：
+          //    新建 Bot 默认 provider「deepseek」在多数环境并不存在，
+          //    用户点「执行」只看到一条「执行前检查未通过」，必须手动改模型才能跑。
+          //    这里改为「自动切换到真实可用的模型并告知用户」，与运行时兜底
+          //    resolveRunnableModel 同一套逻辑；只有确实切不出来时才报错。
           if (known.length > 0) {
             const hit = known.find((p) => p.provider === bot.model.provider);
-            if (!hit) {
-              problems.push(
-                `模型 provider「${bot.model.provider}」在当前环境不存在` +
-                  `（可用：${known.map((p) => p.provider).join(', ')}）`,
-              );
-            } else if (
-              hit.models &&
+            const modelMissing =
+              !!hit &&
+              !!hit.models &&
               hit.models.length > 0 &&
-              !hit.models.includes(bot.model.model)
-            ) {
-              problems.push(
-                `provider「${bot.model.provider}」下没有模型「${bot.model.model}」` +
-                  `（可用：${hit.models.join(', ')}）`,
-              );
+              !hit.models.includes(bot.model.model);
+            if (!hit || modelMissing) {
+              const want =
+                `模型「${bot.model.provider}/${bot.model.model}」在当前环境不存在`;
+              let moved: any = null;
+              try {
+                moved = (await runAction.resolveRunnableModel?.(bot)) ?? null;
+              } catch {
+                moved = null;
+              }
+              if (moved?.provider) {
+                const before = bot.model;
+                bot.model = {
+                  ...bot.model,
+                  provider: moved.provider,
+                  model: moved.model,
+                  reasoningEffort: moved.reasoningEffort ?? bot.model.reasoningEffort,
+                };
+                // 落盘，避免下次执行又要再切一次（也让人在面板上看到真实绑定）
+                try {
+                  await service.update(bot.id, { model: bot.model } as any);
+                } catch {
+                  /* 写失败不阻断本次执行 */
+                }
+                autoSwitched =
+                  `${want}，已自动切换到「${moved.provider}/${moved.model}」` +
+                  `（原「${before.provider}/${before.model}」）。` +
+                  '如需固定模型，请在面板里重新绑定。';
+              } else {
+                problems.push(
+                  `${want}（可用：${known.map((p) => p.provider).join(', ')}）`,
+                );
+              }
             }
           }
 
@@ -626,7 +667,13 @@ export function makeBotApiRoutes(
             dryRun: false,
             task: body.task,
           });
-          writeJson(res, 200, { ok: true, value: record });
+          // autoSwitched 非空表示执行前自动换过模型，让 UI 能把这件事告诉用户，
+          // 而不是默默改了绑定（issue #3）。
+          writeJson(res, 200, {
+            ok: true,
+            value: record,
+            ...(autoSwitched ? { notice: autoSwitched } : {}),
+          });
         } catch (e) {
           writeError(res, e);
         }

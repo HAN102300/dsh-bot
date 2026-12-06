@@ -428,7 +428,11 @@
                   size: 'sm',
                   kind: 'primary',
                   disabled: busy,
-                  onClick: () => act('goalUnblock', bot),
+                  // ⭐ 走表单而不是直接 unblock：unblock 表单（60-forms.js）和
+                  //    /goal/unblock 的 note 参数都已经存在，只是这里没接上，
+                  //    导致 Bot 只知道「被解除了」，不知道人是怎么处理的，
+                  //    下一轮往往重复报告同一件事（issue #6-3）。说明可留空。
+                  onClick: () => onForm({ kind: 'unblock', botId: bot.id, botName: bot.name }),
                 }, '已处理好'),
                 h(CBtn, {
                   key: 'g',
@@ -2286,7 +2290,12 @@
                   selectedId: selected.id,
                   onSelect: (id) => {
                     setSel(id);
-                    setDetail(null);
+                    // ⭐ 点「当前已选中的同一个 Bot」时 id 不变，loadDetail 的
+                    //    useEffect 依赖数组只有 selected?.id，不会重新触发；
+                    //    若这里再 setDetail(null)，详情就永久停在「正在读取」。
+                    //    同 id 直接重载，其余情况走 effect。
+                    if (id === selected?.id) void loadDetail(id);
+                    else setDetail(null);
                   },
                   onCreate: () => setForm({ kind: 'createBot' }),
                   fill: true,
@@ -2349,7 +2358,12 @@
                       {
                         kind: 'ghost',
                         icon: h(IconRefresh, { size: 14, spinning: busy }),
-                        onClick: () => void refresh(),
+                        // 刷新要连详情一起重载：只拉列表时，详情若因任何原因为空
+                        // （例如上面那个同 id 点击）用户就没有自救手段。
+                        onClick: () => {
+                          void refresh();
+                          if (selected?.id) void loadDetail(selected.id);
+                        },
                         disabled: busy,
                       },
                       '刷新',

@@ -620,6 +620,75 @@ function applyInner(ctx: Context, rawConfig?: Partial<BotPluginConfig>): void {
     diag.hostToolsError = String(e?.message ?? e);
   }
 
+  /**
+   * 运行时模型兜底（issue #3）。
+   *
+   * 给定一个 Bot，返回「当前环境真的能跑」的 provider/model：
+   *   1. 绑定有效 → 原样返回（fallbackUsed: false）
+   *   2. 绑定失效 → 依次尝试 defaultProvider、会话模型、第一个可用 provider
+   *
+   * ⚠️ 旧实现只兜底到 config.defaultProvider，而当 defaultProvider 本身
+   *    就是那个不存在的名字（默认 'deepseek'）时，兜底等于没兜底——
+   *    这正是 issue #3 里「新建 Bot 一建就不可执行」的根因之一。
+   *    所以候选列表要能真正回退到 listAvailableModels() 的第一项。
+   */
+  const resolveRunnableModelFor = async (bot: any) => {
+    let known: Array<{ provider: string; models?: string[] }> = [];
+    try {
+      known = await listAvailableModels(ctx);
+    } catch {
+      known = [];
+    }
+    const usable = (p: string, m: string) => {
+      const hit = known.find((x) => x.provider === p);
+      if (!hit) return false;
+      if (!hit.models || hit.models.length === 0) return true; // 未知模型列表 = 不挑
+      return hit.models.includes(m);
+    };
+
+    const cur = { provider: bot?.model?.provider, model: bot?.model?.model };
+    if (cur.provider && cur.model && usable(cur.provider, cur.model)) {
+      return {
+        provider: cur.provider,
+        model: cur.model,
+        reasoningEffort: bot?.model?.reasoningEffort,
+        fallbackUsed: false,
+      };
+    }
+
+    // 候选顺序：配置默认 → 当前会话模型 → 环境第一个可用 provider
+    const candidates: string[] = [];
+    if (config.defaultProvider) candidates.push(config.defaultProvider);
+    try {
+      const s = detectSessionModel(ctx);
+      if (s?.provider) candidates.push(s.provider);
+    } catch {
+      /* 探测失败不影响 */
+    }
+    for (const p of known) candidates.push(p.provider);
+
+    for (const p of candidates) {
+      const hit = known.find((x) => x.provider === p);
+      if (!hit) continue;
+      const m =
+        hit.models && hit.models.length > 0
+          ? hit.models.includes(config.defaultModel)
+            ? config.defaultModel
+            : hit.models[0]
+          : config.defaultModel;
+      return {
+        provider: p,
+        model: m,
+        reasoningEffort: bot?.model?.reasoningEffort,
+        fallbackUsed: true,
+        note: '原模型在当前环境不可用，已自动切换到可运行的模型；如需固定，请在 Bot 面板重新绑定。',
+      };
+    }
+
+    // 一个可用 provider 都拿不到：保持原样，让上层按原逻辑报错（而不是瞎改）
+    return null;
+  };
+
   const runner = new RoutineRunner({
     service,
     llm: llmDispatch,
@@ -630,31 +699,9 @@ function applyInner(ctx: Context, rawConfig?: Partial<BotPluginConfig>): void {
     // 运行时模型兜底：Bot 绑定的 provider 在当前环境没有适配器时
     // （典型：宿主重启把模型重置为 profile 默认如 zcode），切换到
     // 环境真实可用的 provider/model，避免一轮必败的调用。
-    resolveRunnableModel: async (bot) => {
-      const known = await listAvailableModels(ctx);
-      const hit = known.find((p) => p.provider === bot.model.provider);
-      if (hit && (hit.models.length === 0 || hit.models.includes(bot.model.model))) {
-        return {
-          provider: bot.model.provider,
-          model: bot.model.model,
-          reasoningEffort: bot.model.reasoningEffort,
-          fallbackUsed: false,
-        };
-      }
-      const candidate = config.defaultProvider;
-      const candHit = known.find((p) => p.provider === candidate);
-      const fallbackModel =
-        candHit && candHit.models.length > 0 && !candHit.models.includes(config.defaultModel)
-          ? candHit.models[0]
-          : config.defaultModel;
-      return {
-        provider: candidate,
-        model: fallbackModel,
-        reasoningEffort: bot.model.reasoningEffort,
-        fallbackUsed: true,
-        note: '重启或环境变更后模型绑定可能失效；如需固定模型，请在 Bot 面板重新绑定。',
-      };
-    },
+    // ⚠️ 必须与 HTTP 路由共用同一份实现（issue #3）：两边各写一套时，
+    //    「执行前检查」和「真正执行」会得出不同结论。
+    resolveRunnableModel: (bot) => resolveRunnableModelFor(bot),
   });
 
   const llmInvoker = llmDispatch;
@@ -882,6 +929,10 @@ function applyInner(ctx: Context, rawConfig?: Partial<BotPluginConfig>): void {
         return settingsStore.setGlobal(patch);
       },
       doctor: doctorReport,
+      // ⭐ issue #3：把运行时模型兜底暴露给 HTTP 路由，让「执行前检查」
+      //    能自动切换到真实可用的模型，而不是直接 400 拦住用户。
+      //    与 Bot 执行路径共用同一份逻辑（见上方 resolveRunnableModel）。
+      resolveRunnableModel: (bot: any) => resolveRunnableModelFor(bot),
     });
 
     // ⚠️ 关键：不能用 ctx.inject() —— 服务不存在时回调永不执行且无报错。

@@ -72,13 +72,17 @@ export interface RunnerDeps {
    * 运行前校验 provider 可用性，不可用则兜底并记录告警（不写回 identity，
    * 下次仍以 identity 为准）。
    */
+  /**
+   * 返回 null 表示「一个可用 provider 都拿不到」——此时运行器应保持原绑定，
+   * 让原有的失败路径报错，而不是被兜底逻辑静默改写（issue #3）。
+   */
   resolveRunnableModel?: (bot: BotIdentity) => Promise<{
     provider: string;
     model: string;
     reasoningEffort: ReasoningEffort;
     fallbackUsed: boolean;
     note?: string;
-  }>;
+  } | null>;
 }
 
 /** 工具循环的轮数上限：防模型无限循环调用 */
@@ -262,6 +266,15 @@ function mergeCost(
   a: RunUsage,
   b: RunUsage,
 ): Pick<RunUsage, 'costCny' | 'costKind' | 'costNote'> {
+  // ⭐ 空累计（emptyUsage 的产物：没有 costKind、金额 0）必须视为「中性」，
+  //    否则第一次合并就会掉进下面的数值相加分支，把「整轮都是免费调用」
+  //    标成 exact ¥0.0000 —— 正是本函数注释里要避免的「分不清免费和算不出来」。
+  //    （issue #4：本地/自建模型打上 free 后，合计仍显示 exact ¥0）
+  const isNeutral = (u: RunUsage) =>
+    u.costKind === undefined && (u.costCny === undefined || u.costCny === 0);
+  if (isNeutral(a) && isNeutral(b)) return { costCny: 0 };
+  if (isNeutral(a)) return { costCny: b.costCny, costKind: b.costKind, costNote: b.costNote };
+  if (isNeutral(b)) return { costCny: a.costCny, costKind: a.costKind, costNote: a.costNote };
   if (a.costKind === 'unknown' || b.costKind === 'unknown') {
     return {
       costCny: undefined,
@@ -290,7 +303,50 @@ function mergeCost(
 }
 
 export class RoutineRunner {
+  /**
+   * dry-run 期间「某工具被拦截了几次」。
+   * 只用于把重复拦截升级成更明确的停止指令（issue #5）：
+   * 模型在演习下拿不到数据时会反复重试同一个工具，直到 TOOL_LOOP_LIMIT。
+   * 每轮 run 开始时清空。
+   */
+  private dryRunBlocked = new Map<string, number>();
+
   constructor(private readonly deps: RunnerDeps) {}
+
+  /**
+   * dry-run 拦截文案（issue #5）。两处拦截点（Routine 工具步骤 / 模型自主工具调用）
+   * 共用这一份，避免文案再次分叉。
+   *
+   * 旧文案只说「将调用 X，参数：{…}」。模型读到的语义是「这次调用没成功」，
+   * 于是换个工具或重复同一调用，直到 TOOL_LOOP_LIMIT（连续 8 轮）才中止——
+   * 对依赖第三方只读工具（如 mail_inbox）的 Bot，演习等于必然失败。
+   *
+   * 新文案必须讲清三件事：
+   *   ① 这是演习，工具没有真实执行；
+   *   ② 拿不到数据是预期的，不是失败；
+   *   ③ 立即基于已有信息总结，不要重试。
+   * 另外同一工具被反复拦截时升级提示，帮助模型跳出循环。
+   */
+  private dryRunReason(name: string, args: unknown): string {
+    const effect = sideEffectOf(name);
+    const lines = [
+      `[dry-run] 演习模式：工具 ${name} 未真实执行，参数：${shortJson(args)}`,
+      '演习不会产生真实调用，因此你拿不到任何返回数据——这是预期的，不是失败。',
+      '请立即基于已有信息给出总结或结论，不要重复调用同一工具，也不要换工具继续试探。',
+    ];
+    if (effect === 'external') {
+      lines.push('（该工具被判定为外部副作用，演习下一律不执行。）');
+    }
+
+    const hits = (this.dryRunBlocked.get(name) ?? 0) + 1;
+    this.dryRunBlocked.set(name, hits);
+    if (hits >= 2) {
+      lines.push(
+        `⚠️ 该工具在演习中已被拦截 ${hits} 次。继续调用只会继续被拦截，并且会消耗工具轮次直至中止。现在就停止调用并给出结论。`,
+      );
+    }
+    return lines.join('\n');
+  }
 
   /**
    * ⭐ 预算收口：RoutineRunner 是所有执行路径（工具调用 / 调度器 / 面板 HTTP）
@@ -473,6 +529,9 @@ export class RoutineRunner {
     const bot = await this.deps.service.get(botId);
     const promptCtx = await this.buildPromptContext(botId);
 
+    // 每轮重置 dry-run 拦截计数（issue #5 的升级提示依赖它）
+    this.dryRunBlocked.clear();
+
     const record: RunRecord = {
       id: this.deps.newId('run'),
       botId,
@@ -650,14 +709,10 @@ export class RoutineRunner {
         const args = interpolate(step.args ?? {}, vars);
         stepRecord.args = args;
 
-        // ⭐ dry-run 拦截
+        // ⭐ dry-run 拦截（文案与 dispatchToolUse 共用同一份生成器，issue #5）
         if (flags.dryRun && shouldBlockInDryRun(step.tool)) {
-          const effect = sideEffectOf(step.tool);
           stepRecord.blocked = {
-            reason:
-              effect === 'external'
-                ? `[dry-run] 将调用外部工具 ${step.tool}，参数：${shortJson(args)}`
-                : `[dry-run] 将本地执行 ${step.tool}，参数：${shortJson(args)}`,
+            reason: this.dryRunReason(step.tool, args),
           };
           vars.steps[step.id] = { result: { dryRunBlocked: true } };
           return;
@@ -852,6 +907,8 @@ export class RoutineRunner {
       if (this.deps.resolveRunnableModel) {
         try {
           const resolved = await this.deps.resolveRunnableModel(bot);
+          // null = 一个可用 provider 都没有：保持原绑定，让原有失败路径报错
+          if (!resolved) throw new Error('no runnable model');
           effectiveModel = {
             provider: resolved.provider,
             model: resolved.model,
@@ -1221,12 +1278,7 @@ export class RoutineRunner {
     }
 
     if (flags.dryRun && shouldBlockInDryRun(name)) {
-      const effect = sideEffectOf(name);
-      const reason =
-        effect === 'external'
-          ? `[dry-run] 将调用外部工具 ${name}，参数：${shortJson(args)}`
-          : `[dry-run] 将本地执行 ${name}，参数：${shortJson(args)}`;
-      return { blocked: reason, contentForModel: reason };
+      return { blocked: this.dryRunReason(name, args), contentForModel: this.dryRunReason(name, args) };
     }
 
     if (!this.deps.tools.has(name)) {

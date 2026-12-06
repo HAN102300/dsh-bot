@@ -671,17 +671,28 @@ select.${NS}-c-input { appearance: auto; }
 
 /* 开关 / 设置行 */
 .${NS}-c-switch {
-  width: 38px; height: 22px; border-radius: 999px; border: 0; padding: 0;
-  background: var(--c-layer3, var(--dsw-alias-bg-layer-3, rgba(255,255,255,.14))); position: relative; cursor: pointer; flex: none;
-  transition: background .15s ease;
+  width: 38px; height: 22px; border-radius: 999px; padding: 0;
+  /* ⚠️ 关闭态不能用 --c-layer3：它指向 bg-layer-3，而浅色主题下该令牌就是
+     #ffffff，与卡片底色完全一致；再配白色 knob，整个开关等于隐形（issue #6-2）。
+     改用「主文字色 22% 混合」做底色 + 一条边框，深浅两个主题都能看见。 */
+  border: 1px solid var(--c-l2b);
+  background: color-mix(in srgb, var(--c-l1) 22%, transparent);
+  position: relative; cursor: pointer; flex: none;
+  transition: background .15s ease, border-color .15s ease;
 }
 .${NS}-c-switch .knob {
-  position: absolute; top: 3px; left: 3px; width: 16px; height: 16px;
-  border-radius: 999px; background: var(--dsw-alias-switch-thumb, #ffffff);
+  position: absolute; top: 2px; left: 2px; width: 16px; height: 16px;
+  border-radius: 999px;
+  /* knob 跟着主题反转：深色主题给浅色 knob，浅色主题给白色 knob 时会糊在轨道上。 */
+  background: var(--dsw-alias-switch-thumb, #ffffff);
+  box-shadow: 0 1px 2px rgba(0,0,0,.28);
   transition: left .15s ease;
 }
-.${NS}-c-switch.on { background: var(--c-brand, var(--dsw-alias-brand-primary, #e0745c)); }
-.${NS}-c-switch.on .knob { left: 19px; }
+.${NS}-c-switch.on {
+  background: var(--c-brand, var(--dsw-alias-brand-primary, #e0745c));
+  border-color: transparent;
+}
+.${NS}-c-switch.on .knob { left: 17px; }
 .${NS}-c-switch:disabled { opacity: .45; cursor: not-allowed; }
 
 .${NS}-c-setting { display: flex; align-items: center; gap: 16px; padding: 10px 0; border-top: 1px solid var(--c-stroke); }
