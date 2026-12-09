@@ -123,6 +123,66 @@ padding: calc(28px + var(--dsh-frame-top-clearance, 0px)) clamp(16px, 2vw, 24px)
 双栏详情页则要让页面本身 `overflow:hidden`，两个子栏各自 `overflow-y:auto` + `min-height:0`，
 否则会出现「左栏跟着整页滚走」或「内容撑开不滚」。
 
+## 原生工具调用的消息契约（issue #8，2026-12-09）
+
+> 结论先行：**只把 `tools` 传进 `ctx.llm.stream` 是不够的。** 第二轮的 assistant/tool 历史
+> 必须符合宿主的 durable message 形状，否则适配器会在读 `source.replayState` 时直接抛错，
+> 或者把工具调用降级成纯文本历史。
+>
+> 权威定义在 `vendor/dsh-llm/lib/types/message.js` 与 `typert.host.js`。
+
+### 传 schema
+
+```ts
+await ctx.llm.stream({
+  provider, model, system, messages,
+  tools: [{ name, description, parameters }], // description / parameters 必填
+})
+```
+
+`parameters` 必须是对象；缺失时给 `{ type: 'object', properties: {}, additionalProperties: false }`。
+
+### assistant 消息
+
+```ts
+{
+  role: 'assistant',
+  content: [
+    { type: 'text', text: '我先查一下' },            // 可选
+    { type: 'tool-call', id, name, arguments: '{"path":"a.txt"}' }, // arguments 是 JSON 字符串
+  ],
+  source: { kind: 'model', provider, model },        // ⚠️ 必须有
+}
+```
+
+- `arguments` 是**字符串**，不是对象。
+- `source` 缺了 → 适配器读 `source.replayState` 直接 TypeError；有 `source` 无 `replayState`
+  → 宿主降级为 provider-neutral 历史（工具调用仍保留，但丢 provider 私有签名）。
+
+### 工具结果消息
+
+```ts
+{
+  role: 'tool',
+  source: { kind: 'tool', callId: id },
+  toolCallId: id,
+  content: [{ type: 'text', text: '文件内容…' }],
+  isError: false,
+}
+```
+
+- **不要**再塞回 `role:'user'` 的 `tool_result` 块 / `tool_use_id` 字段——那是另一套私有格式，
+  宿主认不出来。
+- 一次调用一条消息；多个结果就是多条 `role:'tool'`。
+
+### 降级与完成判定
+
+- 适配器可能不认 `tools`。桥接层只在「首轮无产出 + 错误明确指向工具能力」时摘掉 tools 重试一次；
+  **普通 400 / 鉴权错误必须原样抛出**，不能被降级掩盖。
+- 文本协议（```tool 块）仍保留为回退，两轨并存：native 优先，解析不出时走文本。
+- 完成判定不能只看「有没有文本」：纯确认语与未识别的工具 XML 都必须判失败
+  （`PLACEHOLDER_OUTPUT` / `UNPARSED_TOOL_CALL`），否则会写出「成功但没做事」的假象。
+
 ## 使用方式
 
 - 新增 provider / 升级宿主 / 改插件清单 → 先读本文件对应条目，再跑 A1 + A2。
