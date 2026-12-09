@@ -451,6 +451,36 @@ export function createLlmInvoker(ctx: any) {
       }
     }
 
+    // ⭐ 原生 tools 兼容性降级（issue #8）：
+    //    老适配器/网关可能不认 tools 选项并把请求直接打回。只在「首轮无任何产出」
+    //    且错误信息明确指向工具能力时，去掉 tools 重试一次，回退文本工具协议。
+    //    不做泛化重试：普通 400 / 鉴权失败必须原样暴露，不能被这里掩盖。
+    if (streamError && input.tools?.length && !text.trim() && toolUses.length === 0) {
+      const f = failureOf(streamError);
+      const blob = `${f.code ?? ''} ${f.message ?? ''}`;
+      const toolish = /\btools?\b|tool[_ ]?choice|function[_ ]?call/i.test(blob);
+      const rejected =
+        /unsupport|not support|unknown|invalid|unexpected|not.?allowed|400/i.test(blob);
+      if (toolish && rejected) {
+        text = '';
+        reasoning = '';
+        usage = undefined;
+        stopReason = undefined;
+        streamError = undefined;
+        oddChunks.length = 0;
+        toolUses.length = 0;
+        streamingToolCalls.clear();
+        const retryOptions = { ...options };
+        delete retryOptions.tools;
+        await consumeStream(retryOptions);
+        if (!streamError) {
+          notes.push(
+            `模型 ${input.provider}/${input.model} 不接受原生 tools，已回退文本工具协议重试。`,
+          );
+        }
+      }
+    }
+
     // ⭐ 流式组装的 tool-use 兜底合并：若适配器只发了增量块、没有 block-end
     //    完整块（或块类型名不在 asToolUse 认识的列表里），这里按累积结果补齐。
     //    合并去重：block-end 路径已收集的同名调用不重复收。

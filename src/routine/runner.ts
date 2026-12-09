@@ -189,6 +189,60 @@ function renderToolDirectory(tools: NormalizedTool[]): string {
     .join('\n');
 }
 
+/**
+ * 工具 schema 转成宿主 ToolSchema 形状。
+ * 宿主契约里 description / parameters 是必填，缺失会被部分适配器拒绝。
+ */
+function toWireToolSchema(t: NormalizedTool): {
+  name: string;
+  description: string;
+  parameters: Record<string, unknown>;
+} {
+  const p = t.parameters;
+  const parameters =
+    p && typeof p === 'object' && !Array.isArray(p)
+      ? (p as Record<string, unknown>)
+      : { type: 'object', properties: {}, additionalProperties: false };
+  return { name: t.name, description: t.description ?? '', parameters };
+}
+
+/** 工具入参 → 原生 tool-call 的 arguments 字段（宿主契约要求是字符串） */
+function toToolArguments(input: unknown): string {
+  if (typeof input === 'string') return input;
+  try {
+    return JSON.stringify(input ?? {});
+  } catch {
+    return '{}';
+  }
+}
+
+/**
+ * 输出里出现了「工具调用语法」，但解析器一个调用都没认出来 —— 不能当成功。
+ * 只在正文很短时判定，避免误伤引用该语法的长报告。
+ */
+function looksLikeToolXml(text: string): boolean {
+  const hasMarker = /<\/?tool_call\b|<function\s*=|\|\s*tool_call\s*\|>|<invoke\b/i.test(text);
+  if (!hasMarker) return false;
+  const prose = text.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+  return prose.length < 200;
+}
+
+/**
+ * 纯确认语 / 占位回复：不是有效的最终报告。
+ * 只匹配「没有任何信息量」的短句，避免把「一切正常」这类真实结论误判。
+ */
+function isPlaceholderOutput(text: string): boolean {
+  const t = text.trim().replace(/^[#>*\-·\s]+/, '');
+  if (!t) return true;
+  const compact = t.replace(/[\s。.!！,，、~～:：;；\-]/g, '');
+  if (compact.length === 0 || compact.length > 24) return false;
+  // 先去掉确认语前缀，再看剩下的是不是「继续处理」这类占位动作。
+  // 不把英文 ok 算进来：它可能是简短但有效的完成，误判代价比漏判高。
+  const rest = compact.replace(/^(收到|好的|明白了|明白|了解|已收到|知道了)/, '');
+  if (rest === '') return true;
+  return /^(继续|继续处理|处理中|正在处理|马上|稍后|跟进|稍后汇报|马上处理|稍后再报)$/.test(rest);
+}
+
 /** 白名单模式匹配：`read` 精确，`web_*` 前缀通配 */
 function matchToolPattern(pattern: string, name: string): boolean {
   if (pattern.endsWith('*')) return name.startsWith(pattern.slice(0, -1));
@@ -886,11 +940,13 @@ export class RoutineRunner {
     //    真实分发（复用 Routine 工具步骤的同一套语义）→ 结果回喂 →
     //    直至模型给出总结（或轮数耗尽）。
     //
-    //    协议选择（0.2.0 真机教训）：**文本协议为主**——工具目录进
-    //    系统提示，模型用 ```tool 块发起调用。原生 tools 选项曾被当前
-    //    适配器静默丢弃（模型自述「没有可用工具」），不再赌它；
-    //    适配器真返回了原生 toolUses 也照常执行（native 优先）。
+    //    协议选择（0.2.0 真机教训 + issue #8）：**原生与文本双轨**——
+    //    默认把工具 schema 传给模型（native 优先），同时保留系统提示里的
+    //    工具目录与 ```tool 文本协议作为回退：早期适配器会静默丢弃 tools，
+    //    那条路仍要能跑。两条路都产出调用时，按原生优先执行。
     const toolSchemas = this.selectToolSchemas(bot);
+    // issue #8：工具 schema 必须真的传给模型；同时保留文本目录作为回退
+    let wireTools = toolSchemas.map(toWireToolSchema);
     const system = buildSystemPrompt(bot, await this.buildPromptContext(botId), {
       toolDirectory: toolSchemas.length ? renderToolDirectory(toolSchemas) : undefined,
     });
@@ -940,6 +996,7 @@ export class RoutineRunner {
           system,
           prompt: task,
           messages: convo,
+          tools: wireTools.length ? wireTools : undefined,
           signal,
         });
         record.usage = addUsage(record.usage, out.usage);
@@ -948,6 +1005,10 @@ export class RoutineRunner {
         // 否则用户只看到"能跑了"，不知道 Bot 的推理设置实际没生效。
         if (out.notes?.length) {
           stepRecord.args = { ...((stepRecord.args as any) ?? {}), notes: out.notes };
+        }
+        if (out.notes?.some((n) => n.includes('回退文本工具协议'))) {
+          // 适配器不认原生 tools：本 run 后续轮次不再下发，避免每轮重复降级
+          wireTools = [];
         }
 
         // 运行中预算熔断（多轮累计，越过立即停）
@@ -980,13 +1041,13 @@ export class RoutineRunner {
         if (uses.length === 0) {
           // ⭐ 有工具意图却没执行 = 失败，不能记 success（0.3.4 真实事故：
           //    模型把多个调用写进一个 ```tool 块，整块 JSON.parse 失败后被无声丢弃）
-          if (unparsedBlocks > 0) {
+          if (unparsedBlocks > 0 || looksLikeToolXml(cleanedText)) {
             record.status = 'failed';
             record.error = {
               code: 'UNPARSED_TOOL_CALL',
               message:
-                '模型产出了工具块的语法，但解析器没有认出任何调用，本轮实际什么都没执行。' +
-                '常见原因：一个代码块里写了多个 JSON 对象，或 JSON 非法。',
+                '模型产出了工具调用的语法，但解析器没有认出任何调用，本轮实际什么都没执行。' +
+                '常见原因：一个代码块里写了多个 JSON 对象、JSON 非法，或用了未支持的工具标记格式。',
             };
           }
           finalText = cleanedText;
@@ -1000,16 +1061,18 @@ export class RoutineRunner {
 
         // 执行每个工具调用：审计一条 StepRecord，并把结果回喂给模型
         const assistantBlocks: any[] = [];
-        const resultBlocks: any[] = [];
+        const toolMessages: any[] = [];
+        const textResultBlocks: any[] = [];
 
         for (const u of uses) {
           const id = u.id ?? this.deps.newId('tu');
           if (native.length > 0) {
+            // 宿主契约（issue #8）：tool-call 块的 arguments 必须是 JSON 字符串
             assistantBlocks.push({
-              type: 'tool_use',
+              type: 'tool-call',
               id,
               name: u.name,
-              input: u.input ?? {},
+              arguments: toToolArguments(u.input),
             });
           }
 
@@ -1028,28 +1091,48 @@ export class RoutineRunner {
           else sr.result = verdict.result;
           record.steps.push(sr);
 
+          const modelText =
+            verdict.contentForModel == null ? '' : String(verdict.contentForModel);
+
           if (native.length > 0) {
-            resultBlocks.push({
-              type: 'tool_result',
-              tool_use_id: id,
-              content: verdict.contentForModel,
+            // 宿主契约（issue #8）：工具结果必须是 role='tool' 的独立消息，
+            // 带 toolCallId + source.callId；不能塞进 user 的 tool_result 块。
+            toolMessages.push({
+              role: 'tool',
+              source: { kind: 'tool', callId: id },
+              toolCallId: id,
+              content: [{ type: 'text', text: modelText }],
+              isError: Boolean(verdict.error || verdict.blocked),
             });
           } else {
-            resultBlocks.push({
-              type: 'text',
-              text: `[${u.name}] ${verdict.contentForModel}`,
-            });
+            textResultBlocks.push({ type: 'text', text: '[' + u.name + '] ' + modelText });
           }
         }
 
         if (native.length > 0) {
-          if (rawText.trim()) {
-            assistantBlocks.unshift({ type: 'text', text: rawText });
-          }
+          const content: any[] = [];
+          if (rawText.trim()) content.push({ type: 'text', text: rawText });
+          content.push(...assistantBlocks);
           convo = [
-            ...(convo ?? [{ role: 'user', content: [{ type: 'text', text: task }] }]),
-            { role: 'assistant', content: assistantBlocks },
-            { role: 'user', content: resultBlocks },
+            ...(convo ?? [
+              {
+                role: 'user',
+                content: [{ type: 'text', text: task }],
+                source: { kind: 'user' },
+              },
+            ]),
+            {
+              role: 'assistant',
+              content,
+              // 宿主契约（issue #8）：assistant 必须带 source（kind=model + provider/model）。
+              // 缺了它，适配器在第二轮读 source.replayState 会直接抛错。
+              source: {
+                kind: 'model',
+                provider: effectiveModel.provider,
+                model: effectiveModel.model,
+              },
+            },
+            ...toolMessages,
           ];
         } else {
           // 文本协议：结果以普通文本回喂。
@@ -1081,15 +1164,17 @@ export class RoutineRunner {
                 {
                   type: 'text',
                   text:
-                    `${priorUserText}\n\n` +
-                    `（系统）以下是上一轮你发起的工具调用的执行结果，请据此继续；` +
-                    `如已拿到足够信息，直接输出面向用户的总结：\n\n` +
-                    resultBlocks.map((b: any) => b.text).join('\n\n'),
+                    priorUserText +
+                    '\n\n' +
+                    '（系统）以下是上一轮你发起的工具调用的执行结果，请据此继续；' +
+                    '如已拿到足够信息，直接输出面向用户的总结：\n\n' +
+                    textResultBlocks.map((b: any) => b.text).join('\n\n'),
                 },
               ],
             },
           ];
         }
+
       }
 
       // ⚠️ 空结果/轮数耗尽都不能算成功——成功必须意味着真的做了事
@@ -1109,6 +1194,14 @@ export class RoutineRunner {
             '模型返回了空内容。常见原因：模型服务未就绪' +
             '（看 ~/.dsh/bot/.plugin-loaded.json 的 llmReady 字段）、' +
             'provider/model 配置不匹配，或本次调用被静默中断。',
+        };
+      } else if (record.status === 'success' && isPlaceholderOutput(finalText)) {
+        record.status = 'failed';
+        record.error = {
+          code: 'PLACEHOLDER_OUTPUT',
+          message:
+            '模型只回复了确认语/占位语（如「收到，继续处理」），没有给出可交付的结果或目标评估。' +
+            '这不算完成：常驻任务需要一份可引用的事实或结论。',
         };
       }
 
@@ -1465,6 +1558,7 @@ export function buildSystemPrompt(
       `{"tool": "工具名", "args": { ... 参数 ... }}`,
       `\`\`\``,
       `规则：`,
+      `- 若当前模型支持原生工具调用（tools），优先直接调用；不支持时用上面的 tool 代码块。`,
       `- 每轮可以输出多个 tool 块；系统会执行并把结果回喂给你。`,
       `- 需要事实（文件内容、网页、运行状态）时必须先调用工具核实，不要凭记忆编造。`,
       `- 拿到足够信息后，直接输出面向用户的总结，不要再包含 tool 块。`,

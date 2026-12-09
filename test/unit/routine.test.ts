@@ -1050,13 +1050,17 @@ describe('runTask 工具循环（文本协议）', () => {
     expect(rec.steps.filter((s) => s.kind === 'tool')).toHaveLength(8); // 上限轮内执行，超限轮不再执行（省钱）
   });
 
-  it('系统提示包含工具目录与协议标记；不再传原生 tools 选项', async () => {
+  it('系统提示保留文本目录，同时把工具 schema 传给模型（issue #8）', async () => {
     const h = agenticRunner([() => withUsage({ text: 'done' })]);
     await h.runner.runTask(botId, '干活', { dryRun: true, trigger: 'manual' });
     expect(h.inputs[0].system).toContain('# 可用工具');
     expect(h.inputs[0].system).toContain('```tool');
     expect(h.inputs[0].system).toContain('[dry-run]');
-    expect(h.inputs[0].tools).toBeUndefined(); // 不赌适配器原生协议
+    // 文本目录保留作回退，但原生 tools 必须真的下发
+    expect(Array.isArray(h.inputs[0].tools)).toBe(true);
+    const readTool = h.inputs[0].tools.find((t: any) => t.name === 'read');
+    expect(readTool).toMatchObject({ name: 'read', description: '读文件' });
+    expect(typeof readTool.parameters).toBe('object');
     expect(h.inputs[0].messages).toBeUndefined(); // 首轮单提示
   });
 
@@ -1068,9 +1072,44 @@ describe('runTask 工具循环（文本协议）', () => {
     const rec = await h.runner.runTask(botId, '读', { dryRun: false, trigger: 'manual' });
     expect(rec.status).toBe('success');
     expect(h.toolCalls).toEqual([{ name: 'read', args: { path: 'a' } }]);
-    // 原生协议用 tool_result 块回喂
-    const fb = JSON.stringify(h.inputs[1].messages);
-    expect(fb).toContain('tool_result');
+    // issue #8：原生历史必须符合宿主消息契约
+    const msgs = h.inputs[1].messages;
+    const assistant = msgs.find((m: any) => m.role === 'assistant');
+    expect(assistant.source).toMatchObject({ kind: 'model' });
+    expect(typeof assistant.source.provider).toBe('string');
+    expect(typeof assistant.source.model).toBe('string');
+    const call = assistant.content.find((b: any) => b.type === 'tool-call');
+    expect(call).toMatchObject({ type: 'tool-call', id: 'tu1', name: 'read' });
+    expect(typeof call.arguments).toBe('string'); // arguments 必须是 JSON 字符串
+    const toolMsg = msgs.find((m: any) => m.role === 'tool');
+    expect(toolMsg.toolCallId).toBe('tu1');
+    expect(toolMsg.source).toEqual({ kind: 'tool', callId: 'tu1' });
+    expect(toolMsg.isError).toBe(false);
+    // 第二轮请求仍然带着工具 schema
+    expect(Array.isArray(h.inputs[1].tools)).toBe(true);
+  });
+
+  it('未识别的工具 XML 不能当成功（issue #8 完成判定）', async () => {
+    const h = agenticRunner([
+      () => withUsage({ text: '<tool_call><function=ping></tool_call>' }),
+    ]);
+    const rec = await h.runner.runTask(botId, '探活', { dryRun: false, trigger: 'manual' });
+    expect(rec.status).toBe('failed');
+    expect(rec.error?.code).toBe('UNPARSED_TOOL_CALL');
+  });
+
+  it('纯确认语不能当成功（issue #8 完成判定）', async () => {
+    const h = agenticRunner([() => withUsage({ text: '收到，继续处理。' })]);
+    const rec = await h.runner.runTask(botId, '巡检', { dryRun: false, trigger: 'manual' });
+    expect(rec.status).toBe('failed');
+    expect(rec.error?.code).toBe('PLACEHOLDER_OUTPUT');
+  });
+
+  it('短但有信息量的结论仍是成功（不能误伤）', async () => {
+    const h = agenticRunner([() => withUsage({ text: '一切正常' })]);
+    const rec = await h.runner.runTask(botId, '巡检', { dryRun: false, trigger: 'manual' });
+    expect(rec.status).toBe('success');
+    expect(rec.error).toBeUndefined();
   });
 
   it('运行审计记录 toolSchemas 数量（真机诊断字段）', async () => {

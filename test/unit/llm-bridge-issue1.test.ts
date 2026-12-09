@@ -98,3 +98,64 @@ describe('issue #1：reasoningEffort 与失败块', () => {
     ).rejects.toThrow(/ABORTED|aborted/);
   });
 });
+
+// ============================================================
+// issue #8：原生 tools 兼容性降级
+// ============================================================
+describe('issue #8：tools 不被支持时回退文本协议', () => {
+  it('错误明确指向 tools → 去掉 tools 重试一次并成功', async () => {
+    const seen: any[] = [];
+    const ctx = hostWith(async function* (options: any) {
+      seen.push('tools' in options ? options.tools : undefined);
+      if (options.tools !== undefined) {
+        yield {
+          type: 'finish',
+          reason: {
+            kind: 'error',
+            failure: {
+              code: 'INVALID_ARGS',
+              message: 'this model does not support tools parameter',
+            },
+          },
+        };
+        return;
+      }
+      yield { type: 'text-delta', text: '回退成功。' };
+      yield { type: 'usage', usage: { inputTokens: 10, outputTokens: 3 } };
+      yield { type: 'finish', reason: { kind: 'stop' } };
+    });
+
+    const out = await bridge.createLlmInvoker(ctx)({
+      provider: 'p', model: 'm', prompt: 'hi',
+      tools: [{ name: 'read', description: '读', parameters: { type: 'object' } }],
+    });
+
+    expect(seen).toHaveLength(2);
+    expect(seen[0]).toBeDefined();
+    expect(seen[1]).toBeUndefined(); // 第二次不再下发 tools
+    expect(out.text).toBe('回退成功。');
+    expect(out.notes?.join(' ')).toContain('回退文本工具协议');
+  });
+
+  it('与工具无关的错误不能被降级掩盖', async () => {
+    let calls = 0;
+    const ctx = hostWith(async function* () {
+      calls++;
+      yield {
+        type: 'finish',
+        reason: {
+          kind: 'error',
+          failure: { code: 'INVALID_CREDENTIAL', message: 'API key is blank' },
+        },
+      };
+    });
+
+    await expect(
+      bridge.createLlmInvoker(ctx)({
+        provider: 'p', model: 'm', prompt: 'hi',
+        tools: [{ name: 'read', description: '读', parameters: { type: 'object' } }],
+      }),
+    ).rejects.toThrow(/INVALID_CREDENTIAL|API key|模型返回错误/);
+    expect(calls).toBe(1); // 不做无意义重试
+  });
+});
