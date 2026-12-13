@@ -276,17 +276,21 @@ function extractJson(text: string): string | undefined {
 
 /** 从 ctx 读取当前可用的工具名 */
 export function listToolNames(ctx: any): string[] {
-  try {
-    if (typeof ctx?.tools?.schemas === 'function') {
-      const list = ctx.tools.schemas();
-      if (Array.isArray(list)) {
-        return list
-          .map((s: any) => (typeof s === 'string' ? s : s?.name))
-          .filter((x: any): x is string => typeof x === 'string');
-      }
+  const tools = ctx?.tools;
+  // 0.2.2 及更早用 schemas()；0.2.3-alpha.2 起改为根注册表，0.3 只有 getAll()。
+  for (const method of ['schemas', 'getAll'] as const) {
+    try {
+      const fn = tools?.[method];
+      if (typeof fn !== 'function') continue;
+      const list = fn.call(tools);
+      if (!Array.isArray(list)) continue;
+      const names = list
+        .map((s: any) => (typeof s === 'string' ? s : s?.name))
+        .filter((x: any): x is string => typeof x === 'string');
+      if (names.length > 0 || list.length === 0) return names;
+    } catch {
+      // 换下一个方法
     }
-  } catch {
-    // 忽略
   }
   return [];
 }

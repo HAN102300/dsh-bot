@@ -3,10 +3,19 @@
 > 从 `ROADMAP-v0.3.md` §七 拆出：这份是**宿主怎么工作**的知识，不是计划。
 > 与 [LESSONS.md](./LESSONS.md) 的分工：LESSONS 是「我们该守的工程原则」，本文件是「宿主实际长什么样」。
 >
-> 适用宿主：`@deepseek-ai/dsh-desktop-runtime` **0.2.1-rc.x 与 0.2.2-rc.x（rc.1 / rc.2 / rc.5 均已核对）**。
+> 适用宿主：`@deepseek-ai/dsh-desktop-runtime` **0.2.1-rc.x / 0.2.2-rc.x（rc.1 / rc.2 / rc.5）与 0.3.0-rc.1**。
 > **rc.5 审计结论（2026-11-19）**：无破坏性变更——`defineTool` 实现逐字一致、`inject` 契约（tools/webServer/llm）与四个客户端插槽（sidebar.panellist / main.keyed / conversation.input.dock / settings.section）语义不变、`__ModuleLoader__.load` 加载形态不变、WebRoute 形状不变（`{kind:'exact'|'prefix', path, handler}`）。hostProtocolVersion 仍为 4。
+> **0.3.0-rc.1 审计结论（2026-12-13）**：见下方「0.3.0-rc.1 审计」一节。核心两条：`engines.dsh` 必须放宽到接受 0.3 预发布；`ctx.tools.schemas()` 已移除，改用 `getAll()`。
 > **rc.5 新增可用能力**：`ctx.layout.selectPanel(panelId)`（SERVICE_API 正式契约；需在 `inject` 声明 `'layout'`）——dock 快捷条的「管理中心」按钮用它直达主面板，旧宿主缺失时 try/catch 降级。
 > **每个宿主版本升级后，按 RELEASES.md 的 A1 回归一次。**
+
+## 0.3.0-rc.1 审计（2026-12-13）
+
+- **版本门禁**：dsh-bot 0.3.14 的 `engines.dsh` 是 `>=0.2.0-0 <0.3.0-0`，宿主 0.3.0-rc.1 直接判 `incompatible-version`（bundle `error.incompatible[0].runtimeVersion = 0.3.0-rc.1`，`rows: []`）。这是「装上但完全不可用」的直接原因。
+- **工具清单**：`ToolsService` 公开面为 `register / include / get / getAll / setRoot / execute`，**`schemas()` 已删除**。`createToolInvoker().list()` 与 `listToolNames()` 必须支持 `getAll()`，否则工具清单静默为空，Bot 退化成「只能说不能做」。
+- **不变**：`defineTool` 仍导出；`ToolDefinition.output.{schema,render}`、`execute(args, exec)`、`ctx.tools.execute({ calls, signal })` 与 `ToolBatchResult{ results:[{callId,result}] }` 形状不变；`ctx.llm.stream` 的 `GenerateOptions` / `StreamChunk` 不变；`ctx.webServer.register({kind,path,handler})` 未变；四个客户端插槽名与 `__ModuleLoader__.load({id,factory})` 未变。
+- **客户端**：0.3 跑 React 19。dsh-bot 客户端只用 hooks / `createElement` / `createPortal`，无已移除 API；仍需真机确认面板无 React 警告。
+- **待观察**：0.3 的 `WebRoute.auth` 默认「必须已认证」，dsh-bot 路由未显式声明 auth；若面板 API 出现 401/403 再补声明。
 
 ## 背景
 
@@ -18,7 +27,8 @@
 
 ### 1. 工具挂载：插件作用域的门面不给可调用对象
 
-宿主给插件的 `sandboxTools` 只暴露 `register/schemas/get`，**故意不提供可调用对象**（防绕过 `ToolRuntime` 策略管线，源码注释明说）。
+宿主给插件的 `sandboxTools` 只暴露注册/查询方法，**故意不提供可调用对象**（防绕过 `ToolRuntime` 策略管线，源码注释明说）。
+0.2.2 及更早是 `register / schemas / get`；**0.3.0-rc.1 起 `schemas()` 被删除，只剩 `register / get / getAll`**（见 §8）。
 
 → Bot 可用的工具 = **插件自注册进全局注册表**的工具。这也是当初新增通用只读工具 `http_get` 的原因（防 SSRF、超时、20k 截断、`pick` 路径提取，并登记副作用表 `http_get: 'none'`）。
 
@@ -43,6 +53,7 @@ execute({
 - `arguments` 在批量形态里是**字符串**（模型原样的 JSON），不是对象；传对象会在入参校验处被拒。
 - 返回是 `ToolBatchResult`，真实结果在 `results[0].result`；`value` / `content` 在这一层之下。
 - `signal` 依旧必填（`createExecution` 无条件读 `exec.signal.aborted`）。
+- **0.3.0-rc.1 沿用批量签名**（`ToolBatchInput{ calls, signal }` → `ToolBatchResult{ results:[{callId,result}] }`），这一节无需改动。
 
 → 桥接层 `call()` 采用「批量优先、单次回退」：先试 `execute({ calls, signal })`，仅当抛出入参校验类错误时回退 `execute({ name, arguments, signal })`。**业务错误必须原样抛出，不能被回退掩盖。**
 ### 3. `signal` 必填
@@ -77,7 +88,7 @@ execute({
 
 → 改包名必须同步：`cordis.patch.yml` 的 `name`（模块 import 用）、client graph 的注册标识、市场条目。0.3.3 的挂载缺陷就是这条没同步导致的。
 
-### 7.5 Client 座位：侧边栏入口与主面板（0.2.2-rc.x）
+### 7.5 Client 座位：侧边栏入口与主面板（0.2.2-rc.x 起；0.3.0-rc.1 同）
 
 - 侧边栏入口：`ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({ name:'sidebar.panellist', id, order, label }, IconComponent))`；
   图标组件只画字形，点行由侧边栏触发 `ctx.layout.selectPanel(id)`。
@@ -85,17 +96,19 @@ execute({
   `key` 必须与侧边栏的 `id` 一致；页面自己负责取数与滚动（外层不给滚动容器）。
 - 两者都用 disposer 控制启停，切换不需要重启。
 
-### 8. 执行器外置与条件工具（0.2.2 起）
+### 8. 工具注册表重构（0.2.3-alpha.2 起，0.3.0-rc.1 定型）
 
-0.2.2 把 native / PTC 呈现拆成独立执行器插件（`dsh-tool-executor-native` / `-ptc`），一个部署只挂一个；同时 `register(definition, { when })` 支持按模型步骤求值，`resolve({ agent, modelSelection, signal })` 产出该步的 `ResolvedToolSet`。
+0.2.3-alpha.2 把 native / PTC 执行器改为**根工具注册表**（`dsh-tool-registry-native` / `-ptc`）：`setExecutor()`、`resolve()`、`register(tool, { when })`、`executable()`、`definitions()`、`schemas()` 全部移除。
 
-→ 插件侧不改 `defineTool` 的用法就不受影响；但**不要假设工具在每一步都可见**——提示词与调用要能容忍「本步没被准入」。
+→ 插件侧只要仍用 `ctx.tools.register(defineTool({ ... }))` 就不受影响；**不要再读 `ctx.tools.schemas()`**，查询工具用 `ctx.tools.getAll()`（返回 `ToolDefinition[]`，含 name/description/parameters），单条用 `get(name)`。
+→ 仍然**不要假设工具在每一步都可见**——提示词与调用要能容忍「本步没被准入」。
 
 ### 9. engines 与预发布版本
 
-宿主判定兼容性用 `semver.satisfies(runtime, range, { includePrerelease: true })`（`dsh-app-boot` 的 `evaluatePluginCompatibility`）。普通 semver **不会**把 `0.2.2-rc.1` 算进 `>=0.2.1-rc.1 <0.3.0-0`。
+宿主判定兼容性用 `semver.satisfies(runtime, range, { includePrerelease: true })`（`dsh-app-boot` 的 `evaluatePluginCompatibility`）。普通 semver **不会**把 `0.2.2-rc.1` 算进 `>=0.2.1-rc.1 <0.3.0-0`；同理，`0.3.0-rc.1` 不满足 `>=0.2.0-0 <0.3.0-0`。
 
-→ `engines.dsh` 写 `>=0.2.0-0 <0.3.0-0`，一次覆盖 0.2.x 的 alpha/rc，同时仍挡住 0.3；只写 `>=0.2.x-rc.1` 会在 npm/pnpm 的严格 engine 校验下失效。
+→ 0.3.15 起 `engines.dsh` 写 `>=0.2.0-0 <0.4.0-0`：一次覆盖 0.2.x 的 alpha/rc 与 0.3.0-rc.1，同时仍挡住 0.4。
+→ 上界必须用 `<0.4.0-0`；写 `<0.3.0-0` 会把 0.3 的 pre-release 全挡掉（`-0` 小于 `-rc.1`）。只写 `>=0.2.x-rc.1` 会在 npm/pnpm 的严格 engine 校验下失效。
 
 ### 10. 设计令牌与页面安全区（0.2.2 既有，0.3.8 才用全）
 

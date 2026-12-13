@@ -674,7 +674,11 @@ export function createToolInvoker(ctx: any) {
         if (typeof ctx?.tools?.get === 'function') {
           return Boolean(ctx.tools.get(name));
         }
-        // 退化：检查 schemas
+        // 退化：检查 getAll（0.2.3+ 根注册表，0.3 起唯一可用）/ schemas（0.2.2 及更早）
+        if (typeof ctx?.tools?.getAll === 'function') {
+          const list = ctx.tools.getAll();
+          return Array.isArray(list) && list.some((s: any) => (s?.name ?? s) === name);
+        }
         if (typeof ctx?.tools?.schemas === 'function') {
           const list = ctx.tools.schemas();
           return Array.isArray(list) && list.some((s: any) => (s.name ?? s) === name);
@@ -691,9 +695,13 @@ export function createToolInvoker(ctx: any) {
      * 对象——真机上模型报「没有可用工具」，因为宿主返回的形状对不上，
      * 全被过滤器丢掉。现在：多个方法名都试一遍 + 元素归一化，
      * 字符串（纯工具名）也算有效条目。
+     *
+     * ⚠️ 0.2.3-alpha.2 起工具执行器改为根注册表，`ctx.tools.schemas()` 被删除，
+     * 0.3.x 只剩 `getAll()`。少了这个候选，Bot 的工具清单会静默变成空数组，
+     * 模型拿不到任何 schema，退化回「只能说不能做」。
      */
     list(): NormalizedTool[] {
-      for (const method of ['schemas', 'list', 'all', 'entries']) {
+      for (const method of ['schemas', 'getAll', 'list', 'all', 'entries']) {
         try {
           const fn = ctx?.tools?.[method];
           if (typeof fn !== 'function') continue;

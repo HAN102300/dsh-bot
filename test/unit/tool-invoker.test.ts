@@ -14,7 +14,8 @@
 
 import { describe, it, expect } from 'vitest';
 
-import { createToolInvoker } from '../../src/index.js';
+import { createToolInvoker, listToolNames } from '../../src/index.js';
+import { lastToolProbeMethod } from '../../src/llm/bridge.js';
 
 const signal = new AbortController().signal;
 
@@ -85,5 +86,44 @@ describe('createToolInvoker 跨宿主签名', () => {
     };
     const invoker = createToolInvoker(ctx as any);
     await expect(invoker.call('bot_heartbeat', {}, signal)).resolves.toBe(42);
+  });
+});
+/**
+ * DSH 0.2.3-alpha.2 起工具执行器改为根注册表，`ctx.tools.schemas()` 被删除；
+ * 0.3.x 只剩 `getAll()`。历史上这里只探测 schemas，导致 0.3 上工具清单静默为空，
+ * Bot 退化成「只能说不能做」。这组测试锁住两条宿主路径。
+ */
+describe('createToolInvoker 工具清单探测（跨宿主）', () => {
+  it('0.3 宿主只有 getAll 时也能列出工具', () => {
+    const ctx = {
+      tools: {
+        getAll: () => [
+          { name: 'bash', description: 'run', parameters: { type: 'object' } },
+          { name: 'web_fetch', description: 'fetch', parameters: { type: 'object' } },
+        ],
+      },
+    };
+    const invoker = createToolInvoker(ctx as any);
+    expect(invoker.list().map((t) => t.name)).toEqual(['bash', 'web_fetch']);
+    expect(lastToolProbeMethod()).toBe('getAll');
+  });
+
+  it('0.2.x 的 schemas 仍优先生效', () => {
+    const ctx = { tools: { schemas: () => ['read', 'write'] } };
+    const invoker = createToolInvoker(ctx as any);
+    expect(invoker.list().map((t) => t.name)).toEqual(['read', 'write']);
+    expect(lastToolProbeMethod()).toBe('schemas');
+  });
+
+  it('has() 在只有 getAll 的宿主上可用', () => {
+    const ctx = { tools: { getAll: () => [{ name: 'bash' }] } };
+    const invoker = createToolInvoker(ctx as any);
+    expect(invoker.has('bash')).toBe(true);
+    expect(invoker.has('nope')).toBe(false);
+  });
+
+  it('listToolNames 支持 0.3 的 getAll', () => {
+    const ctx = { tools: { getAll: () => [{ name: 'bash' }, { name: 'read' }] } };
+    expect(listToolNames(ctx as any)).toEqual(['bash', 'read']);
   });
 });
