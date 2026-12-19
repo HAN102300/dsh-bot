@@ -231,11 +231,13 @@ async function setGoal(deps: GoalToolDeps, botId: string, args: any): Promise<st
     );
   }
 
-  const type = args.goalType === 'standing' ? 'standing' : 'one-shot';
-  // ⭐ 与面板 API 路由同一套逻辑：显式 cadence 优先，否则从描述识别。
-  //    「每过 4 小时给我报告」这句话本身就含节奏——之前工具路径
-  //    完全忽略它，对话里设的目标永远不会自动跑（两个入口行为分裂）。
-  const cadence = args.cadence ? String(args.cadence) : parseCadence(description);
+  const explicitType = args.goalType === 'standing' || args.goalType === 'one-shot' ? args.goalType : '';
+  // 与面板 API 同一规则：周期只属于 standing。未指定类型时，显式/识别到周期的才推断为 standing；
+  // 明确 one-shot 时绝不自动挂周期，显式传了 cadence 则拒绝。
+  const detected = args.cadence !== undefined ? String(args.cadence ?? '').trim() : (parseCadence(description) ?? '');
+  const type = explicitType || (detected ? 'standing' : 'one-shot');
+  if (type === 'one-shot' && args.cadence) throw new BotError('INVALID_ARGS', '一次性目标不支持周期执行；需要周期请把 goalType 设为 standing');
+  const cadence = type === 'standing' ? (detected || undefined) : undefined;
   const goal = createGoal(
     deps.newId('goal'),
     {

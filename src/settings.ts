@@ -23,6 +23,8 @@ export interface BotSettings {
   notifyOnlyOnDecision: boolean;
   /** 免打扰时段（HH:mm），null 表示不启用 */
   quietHours: { start: string; end: string } | null;
+  /** 每日简报：每天 09:00 发一条昨日报（开启后成功的单次运行不再逐条通知，失败仍通知） */
+  dailyBrief: boolean;
 
   // ---------- 模型 ----------
   /** 推理强度 */
@@ -50,6 +52,7 @@ export const DEFAULT_SETTINGS: BotSettings = {
   notifySystem: true,
   notifyOnlyOnDecision: true,
   quietHours: null,
+  dailyBrief: false,
   reasoningEffort: 'high',
   dailyCny: 5,
   monthlyCny: 100,
@@ -104,6 +107,7 @@ export function sanitizeSettings(raw: any): Partial<BotSettings> {
   };
   bool('notifySystem', raw.notifySystem);
   bool('notifyOnlyOnDecision', raw.notifyOnlyOnDecision);
+  bool('dailyBrief', raw.dailyBrief);
   bool('costSensitiveScheduling', raw.costSensitiveScheduling);
   bool('snapshotEnabled', raw.snapshotEnabled);
   bool('sidebarEntry', raw.sidebarEntry);

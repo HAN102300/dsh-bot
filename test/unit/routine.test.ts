@@ -269,7 +269,8 @@ describe('dry-run 拦截', () => {
     },
   };
 
-  it('外部副作用工具在 dry-run 下必须被拦截', async () => {
+  it('外部副作用工具在 dry-run 下必须被拦截（显式授权后，dry-run 仍拦截）', async () => {
+    await service.update(botId, { capabilities: { allowedTools: ['webhook_post'] } as any });
     const { runner, getToolCalls } = makeRunner();
     const rec = await runner.runRoutine(botId, routineWithExternal, {
       dryRun: true,
@@ -283,7 +284,8 @@ describe('dry-run 拦截', () => {
     expect(rec.status).toBe('partial');
   });
 
-  it('非 dry-run 时应真正调用工具', async () => {
+  it('非 dry-run 时应真正调用工具（显式授权后）', async () => {
+    await service.update(botId, { capabilities: { allowedTools: ['webhook_post'] } as any });
     const { runner, getToolCalls } = makeRunner();
     const rec = await runner.runRoutine(botId, routineWithExternal, {
       dryRun: false,
@@ -293,6 +295,65 @@ describe('dry-run 拦截', () => {
     expect(rec.steps[0].blocked).toBeUndefined();
     expect(getToolCalls()).toBe(1);
     expect(rec.status).toBe('success');
+  });
+
+  it('D1：显式 Routine 真跑也必须过 allowedTools 策略门（默认拒绝，宿主 0 调用）', async () => {
+    const { runner, getToolCalls } = makeRunner();
+    let denied: any;
+    try {
+      await runner.runRoutine(botId, routineWithExternal, { dryRun: false, trigger: 'manual' });
+    } catch (e) { denied = e; }
+    // runRoutine 内部记录失败并返回；若抛错则必须是 TOOL_NOT_ALLOWED
+    if (denied) expect(denied.code).toBe('TOOL_NOT_ALLOWED');
+    const runs = await service.listRuns(botId, 10);
+    const rec = runs[runs.length - 1];
+    if (rec) {
+      expect(rec.status).toBe('failed');
+      expect(rec.error?.code).toBe('TOOL_NOT_ALLOWED');
+      const step = rec.steps.find((s: any) => s.kind === 'tool');
+      expect(step?.error?.code).toBe('TOOL_NOT_ALLOWED');
+    }
+    expect(getToolCalls()).toBe(0); // 关键：策略拒绝时宿主调用次数必须为 0
+  });
+
+  it('D1：allowedTools 精确命中时显式 Routine 仍可调用', async () => {
+    await service.update(botId, { capabilities: { allowedTools: ['webhook_post'] } as any });
+    const { runner, getToolCalls } = makeRunner();
+    const rec = await runner.runRoutine(botId, routineWithExternal, { dryRun: false, trigger: 'manual' });
+    expect(rec.status).toBe('success');
+    expect(getToolCalls()).toBe(1);
+  });
+
+  it('D1：CUA 默认关闭且未精确列入 allowedTools 时拒绝（即使模型想调用）', async () => {
+    const routine: Routine = { ...routineWithExternal, spec: { ...routineWithExternal.spec, steps: [{ id: 'c1', type: 'tool', tool: 'cua', args: {} }] } };
+    const { runner, getToolCalls } = makeRunner();
+    const rec = await runner.runRoutine(botId, routine, { dryRun: false, trigger: 'manual' });
+    expect(rec.status).toBe('failed');
+    expect(rec.error?.code).toBe('TOOL_NOT_ALLOWED');
+    expect(getToolCalls()).toBe(0);
+  });
+
+  it('D1：CUA 只能手动运行，定时触发即便开启也拒绝', async () => {
+    await service.update(botId, { capabilities: { allowComputerUse: true, allowedTools: ['cua'] } as any });
+    const routine: Routine = { ...routineWithExternal, spec: { ...routineWithExternal.spec, steps: [{ id: 'c1', type: 'tool', tool: 'cua', args: {} }] } };
+    const { runner, getToolCalls } = makeRunner();
+    const rec = await runner.runRoutine(botId, routine, { dryRun: false, trigger: 'schedule' });
+    expect(rec.status).toBe('failed');
+    expect(rec.error?.code).toBe('TOOL_NOT_ALLOWED');
+    expect(getToolCalls()).toBe(0);
+  });
+
+  it('D1：TOOL_NOT_ALLOWED 在 onError.retry 下不重复尝试', async () => {
+    const routine: Routine = {
+      ...routineWithExternal,
+      spec: { ...routineWithExternal.spec, onError: { retry: { maxAttempts: 3, backoffMs: 1 } }, steps: [{ id: 'w', type: 'tool', tool: 'webhook_post', args: {} }] },
+    };
+    const { runner, getToolCalls } = makeRunner();
+    const rec = await runner.runRoutine(botId, routine, { dryRun: false, trigger: 'manual' });
+    expect(rec.status).toBe('failed');
+    expect(getToolCalls()).toBe(0);
+    // 只应记录一次失败步骤，不应因重试出现多次
+    expect(rec.steps.filter((s: any) => s.kind === 'tool').length).toBe(1);
   });
 
   it('只读工具在 dry-run 下应放行', async () => {
@@ -1204,6 +1265,8 @@ describe('dry-run 拦截文案（issue #5）', () => {
   }
 
   it('拦截文案要说明演习拿不到数据，并要求立即总结', async () => {
+    // D1 之后外部工具必须先显式授权，才会进入 dry-run 拦截文案分支
+    await service.update(botId, { capabilities: { allowedTools: ['webhook_post'] } as any });
     const captured: string[] = [];
     const r = runnerWith(captured);
     const routine: Routine = {

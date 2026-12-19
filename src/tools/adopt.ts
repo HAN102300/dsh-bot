@@ -90,13 +90,12 @@ export function registerAdoptTool(ctx: Context, deps: AdoptToolDeps): void {
           throw new BotError('INVALID_ARGS', 'name / role / goal 都是必填');
         }
 
-        const cadence = args.cadence ? String(args.cadence) : parseCadence(goalDesc);
-        const goalType =
-          args.goalType === 'one-shot' || args.goalType === 'standing'
-            ? args.goalType
-            : cadence
-              ? 'standing'
-              : 'one-shot';
+        const explicitCadence = args.cadence !== undefined ? String(args.cadence ?? '').trim() : '';
+        const detected = args.cadence !== undefined ? explicitCadence : (parseCadence(goalDesc) ?? '');
+        const explicitType = args.goalType === 'one-shot' || args.goalType === 'standing' ? args.goalType : '';
+        const goalType = explicitType || (detected ? 'standing' : 'one-shot');
+        if (goalType === 'one-shot' && args.cadence) throw new BotError('INVALID_ARGS', '一次性目标不支持周期执行；需要周期请把 goalType 设为 standing');
+        const cadence = goalType === 'standing' ? (detected || undefined) : undefined;
 
         // ① 创建 Bot（模型跟随会话默认，预算可覆盖）
         const budget = args.budget as Record<string, unknown> | undefined;

@@ -710,7 +710,7 @@ describe('错峰推迟的任务必须真的执行', () => {
   it('目标节奏的错峰推迟同样必须执行；目标停用后作废', async () => {
     const goal = createGoal(
       'goal_shift',
-      { description: '每4小时报告', cadence: '0 9 * * 1-5' },
+      { description: '每4小时报告', type: 'standing', cadence: '0 9 * * 1-5' },
       PEAK_9.toISOString(),
     );
     await service.saveGoal(botId, goal);

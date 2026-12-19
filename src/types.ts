@@ -45,8 +45,10 @@ export interface BotCapabilities {
   allowNetwork: boolean;
   /** 是否允许写工作区之外的文件 */
   allowWriteOutsideWorkspace: boolean;
-  /** 工具白名单；undefined 表示全部允许 */
+  /** 工具白名单；undefined 表示未配置（按默认策略：自管理/未登记 external 拒绝），不是「全部允许」 */
   allowedTools?: string[];
+  /** ⭐ D2：是否允许电脑操作 CUA（默认 false；还需 allowedTools 精确含 cua，且只用于手动真实运行） */
+  allowComputerUse?: boolean;
 }
 
 /** Bot 身份定义 */
@@ -87,6 +89,14 @@ export interface BotSummary {
   lastRunAt?: string;
   /** 最近一次运行状态 */
   lastRunStatus?: RunStatus;
+  /** 最近一次运行耗时（毫秒；用于概览卡的「最近一轮」事实） */
+  lastRunDurationMs?: number;
+  /** 最近一次运行花费（未知/无 usage 时缺省；costKind 区分 unknown） */
+  lastRunCostCny?: number;
+  lastRunCostKind?: 'exact' | 'free' | 'unknown';
+  /** 本轮去重后的工具名与工具调用次数 */
+  lastRunToolNames?: string[];
+  lastRunToolCount?: number;
   /** 绑定的模型（dock 快捷条展示与切换用；0.3.9 刀1） */
   model?: { provider: string; model: string; reasoningEffort?: string };
   /** 预算上限（dock 花费分母；0.3.9 刀1） */
@@ -101,14 +111,24 @@ export interface BotSummary {
   goalType?: GoalType;
   /** 当前目标进度摘要 */
   goalProgress?: string;
+  /** 当前目标的执行节奏（cron；概览卡必须用真实值，无目标/无节奏时缺省） */
+  goalCadence?: string;
+  /** 当前目标下一次自动执行时间（ISO；调度器同款时区算法，inactive/无 cadence 时缺省） */
+  goalNextRunAt?: string;
   /** 待确认的候选数（角标用） */
   pendingConfirmCount: number;
+  /** 提醒类待查看数（awaiting_review；不阻塞巡检） */
+  awaitingReviewCount?: number;
   /** 接续候选数（角标用） */
   proposedCount: number;
   /** 是否处于 blocked（角标用） */
   blocked: boolean;
   /** 记忆条数（列表行「记得 N 条」） */
   memoryCount: number;
+  /** 快照总数（含全空快照；0 只代表真的没有快照） */
+  snapshotCount: number;
+  /** 非空（有文件）的快照数；用于诚实标注「全空」 */
+  snapshotNonEmptyCount?: number;
 }
 
 // ============================================================
@@ -195,6 +215,7 @@ export type GoalStatus =
   | 'proposed' // 接续候选，等人接受
   | 'active' // 进行中
   | 'pending_confirmation' // Bot 认为完成，等人拍板
+  | 'awaiting_review' // 提醒类：需要你看一下，但巡检继续
   | 'achieved' // 已达成（人确认）
   | 'blocked' // 卡住，需人介入
   | 'abandoned'; // 已放弃（人）
@@ -312,6 +333,16 @@ export interface RunUsage {
   costNote?: string;
 }
 
+/** A2：dry-run 被拦截工具的可读预览（最多 2000 字符 diff；bash/pwsh 不假装预览） */
+export interface DryRunPreview {
+  tool: string;
+  effect: SideEffect;
+  target?: string;
+  diff?: string;
+  truncated?: boolean;
+  note?: string;
+}
+
 /** 一次完整运行记录 */
 export interface RunRecord {
   id: string;
@@ -343,11 +374,13 @@ export interface RunRecord {
    * - `cycle`     standing 目标轮次 +1
    * - `none`      未评估或未改动
    */
-  goalEffect?: 'progress' | 'pending' | 'blocked' | 'cycle' | 'none';
+  goalEffect?: 'progress' | 'pending' | 'blocked' | 'review' | 'cycle' | 'none';
   /** 工作区快照 id（执行前，用于"撤销本次执行"） */
   snapshotId?: string;
   /** 工作区快照 id（执行成功后，用于"回到本次结果"） */
   snapshotIdAfter?: string;
+  /** A2：演习中被拦截工具的可读预览 */
+  dryRunPreviews?: DryRunPreview[];
 }
 
 // ============================================================
@@ -384,14 +417,56 @@ export const TOOL_SIDE_EFFECTS: Record<string, SideEffect> = {
   bot_create: 'local',
   bot_update: 'local',
   routine_save: 'local',
+  bot_adopt: 'local',
+  bot_delete: 'local',
+  bot_goal: 'local',
+  bot_memory_add: 'local',
+  bot_rollback: 'local',
+  bot_schedule: 'local',
+  bot_snapshot: 'local',
+  routine_delete: 'local',
   // 外部副作用
   webhook_post: 'external',
   send_email: 'external',
+  bot_run: 'external',
+  routine_run: 'external',
+  // D2：CUA 固定为 external，不能被配置降级（见 protectedToolSideEffect）
+  cua: 'external',
+  cua_run_code: 'external',
+  // 只读
+  bot_doctor: 'none',
+  bot_heartbeat: 'none',
+  bot_schedules: 'none',
+  bot_snapshots: 'none',
+  routine_draft: 'none',
 };
 
-/** 查询工具的副作用等级（未登记的一律按 external 处理，保守优先） */
+/** CUA 工具名（保护名单；未来宿主新增 cua_* 仍按 external 兜底） */
+export function isCuaToolName(toolName: string): boolean {
+  return toolName === 'cua' || toolName === 'cua_run_code';
+}
+
+/** 安全敏感、不允许用户配置降级的工具 */
+export function isProtectedToolSideEffect(toolName: string): boolean {
+  return isCuaToolName(toolName);
+}
+
+/** 用户配置的第三方工具副作用（B2）；由插件加载时注入，测试可单独调用重置 */
+let configuredSideEffects: Record<string, SideEffect> = {};
+
+export function configureToolSideEffects(custom?: Record<string, SideEffect> | null): void {
+  configuredSideEffects = {};
+  if (!custom || typeof custom !== 'object') return;
+  for (const [name, effect] of Object.entries(custom)) {
+    if (!name || isProtectedToolSideEffect(name)) continue;
+    if (effect === 'none' || effect === 'local' || effect === 'external') configuredSideEffects[name] = effect;
+  }
+}
+
+/** 查询工具的副作用等级（CUA 保护为 external；用户配置 > 内置表 > 兜底 external） */
 export function sideEffectOf(toolName: string): SideEffect {
-  return TOOL_SIDE_EFFECTS[toolName] ?? 'external';
+  if (isProtectedToolSideEffect(toolName)) return 'external';
+  return configuredSideEffects[toolName] ?? TOOL_SIDE_EFFECTS[toolName] ?? 'external';
 }
 
 /** 是否需要在 dry-run 下拦截 */
@@ -421,6 +496,8 @@ export type BotErrorCode =
   | 'GOAL_FORBIDDEN_WRITE'
   | 'RUN_IN_PROGRESS'
   | 'UNKNOWN_TOOL'
+  | 'TOOL_NOT_ALLOWED'
+  | 'CONFIRM_REQUIRED'
   | 'TOOL_LOOP_LIMIT'
   | 'INTERNAL';
 
@@ -463,4 +540,14 @@ export interface BotPluginConfig {
   snapshotKeepRecent?: number;
   /** 是否在真实执行前自动打快照（默认 true） */
   snapshotEnabled?: boolean;
+  /** ⭐ B2：用户声明的第三方工具副作用（CUA 等保护工具不可降级） */
+  toolSideEffects?: Record<string, SideEffect>;
+  /** ⭐ B3：自定义模型价格（key: provider/model） */
+  pricing?: Record<string, { inHit: number; inMiss: number; out: number }>;
+  /** ⭐ B3：免费模型通配符列表（provider/model） */
+  freeModels?: string[];
+  /** ⭐ B3：未知价格策略；warn=告警不熔断（默认 Y），estimate=每轮 ¥0.5 估算（X） */
+  unknownPricePolicy?: 'warn' | 'estimate';
+  /** ⭐ B1：额外允许的面板 Host（默认空，仅本机） */
+  trustedHosts?: string[];
 }

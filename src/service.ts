@@ -42,6 +42,7 @@ import {
   type ScheduledFire,
 } from './scheduler/scheduler.js';
 import { parseYaml, stringifyYaml } from './tools/yaml.js';
+import { nextRunAt, parseCron } from './scheduler/cron.js';
 
 // ============================================================
 // 路径工具
@@ -331,6 +332,7 @@ export class BotService {
         allowShell: false,
         allowNetwork: true,
         allowWriteOutsideWorkspace: false,
+        allowComputerUse: false,
       },
       systemPromptExtra: input.systemPromptExtra,
     };
@@ -382,6 +384,21 @@ export class BotService {
       const todayCost = await this.spentToday(d);
       const goal = await this.getGoal(d);
       const memoryCount = (await this.listMemories(d)).length;
+      const snaps = await this.listSnapshots(d);
+      const snapshotCount = snaps.length;
+      const snapshotNonEmptyCount = snaps.filter((s) => (s.fileCount ?? 0) > 0).length;
+      const lastRun = runs[0];
+      let lastRunDurationMs: number | undefined;
+      if (lastRun?.startedAt && lastRun?.endedAt) {
+        const a = Date.parse(lastRun.startedAt), b = Date.parse(lastRun.endedAt);
+        if (Number.isFinite(a) && Number.isFinite(b) && b >= a) lastRunDurationMs = b - a;
+      }
+      const lastRunToolSteps = (lastRun?.steps ?? []).filter((s) => s.kind === 'tool');
+      const lastRunToolNames = [...new Set(lastRunToolSteps.map((s) => String(s.name || '')).filter(Boolean))];
+      let goalNextRunAt: string | undefined;
+      if (goal?.type === 'standing' && goal?.cadence && (goal.status === 'active' || goal.status === 'awaiting_review')) {
+        try { goalNextRunAt = nextRunAt(parseCron(goal.cadence), new Date(), goal.cadenceTimezone ?? 'Asia/Shanghai')?.toISOString(); } catch { /* 非法 cron 不阻断概览 */ }
+      }
 
       out.push({
         id: identity.id,
@@ -390,8 +407,13 @@ export class BotService {
         createdAt: identity.createdAt,
         runCount: await this.runCount(d),
         todayCostCny: todayCost,
-        lastRunAt: runs[0]?.startedAt,
-        lastRunStatus: runs[0]?.status,
+        lastRunAt: lastRun?.startedAt,
+        lastRunStatus: lastRun?.status,
+        lastRunDurationMs,
+        lastRunCostCny: typeof lastRun?.usage?.costCny === 'number' ? lastRun.usage.costCny : undefined,
+        lastRunCostKind: lastRun?.usage?.costKind,
+        lastRunToolNames,
+        lastRunToolCount: lastRunToolSteps.length,
         // v0.3.9 刀1：dock 快捷条需要展示/切换模型与预算上限
         model: identity.model,
         budget: identity.budget,
@@ -400,10 +422,16 @@ export class BotService {
         goalStatus: goal?.status,
         goalType: goal?.type,
         goalProgress: goal?.progress,
+        // 周期只属于常驻守护；历史 one-shot 脏数据即使残留 cadence 也不再向面板宣称有周期。
+        goalCadence: goal?.type === 'standing' ? goal?.cadence : undefined,
+        goalNextRunAt,
         pendingConfirmCount: goal?.status === 'pending_confirmation' ? 1 : 0,
+      awaitingReviewCount: goal?.status === 'awaiting_review' ? 1 : 0,
         proposedCount: (await this.listProposals(d)).length,
         blocked: goal?.status === 'blocked',
         memoryCount,
+        snapshotCount,
+        snapshotNonEmptyCount,
       });
     }
     // 按创建时间倒序

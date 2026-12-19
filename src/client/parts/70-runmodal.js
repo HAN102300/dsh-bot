@@ -118,6 +118,11 @@
 
 
         /** 单轮运行详情弹窗 */
+        // ============================================================
+        // v0.4.0 · 运行详情（v040-fusion 融合布局）
+        //   顶部状态行 + 4 个统计块 + 产出 + 可展开工具步骤 + 目标评估。
+        //   任何入口（运行历史 / 简报 / 详情页最近运行）共用同一弹窗。
+        // ============================================================
         function RunDetailModal({ run, onClose }) {
           const u = run.usage ?? {};
           const tokenRows = [
@@ -128,31 +133,136 @@
             ['思考', u.reasoningTokens],
           ];
           const totalTokens = tokenRows.reduce((s, [, v]) => s + (Number(v) || 0), 0);
+          const nfmt = (n) => String(Number(n) || 0).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
           const costLabel = fmtCost(u);
-          const costTone =
-            u.costKind === 'free' ? OK : u.costKind === 'unknown' ? WARN : LABEL_1;
+          const costTone = u.costKind === 'free' ? OK : u.costKind === 'unknown' ? WARN : LABEL_1;
           const fmtTime = (iso) => (iso ? new Date(iso).toLocaleString('zh-CN', { hour12: false }) : '—');
-          // ⭐ 0.3.8 修正：不同入口的 run 数据形态不同
-          //   · /runs/list 的 run 有 outputPreview / botName
-          //   · /bot 的 run 是原始记录，两者都没有
-          //   统一在这里派生，弹窗不再依赖调用方补字段。
           const stepList = Array.isArray(run.steps) ? run.steps : [];
-          const stepCount = stepList.length;
-          // ⭐ v0.3.12：按「最后一个有输出的 llm 步骤」倒序找，字符串即取（含空串）。
-          //   旧写法要求 result.output 为真值，空串会被跳过；且 aggregate 接口
-          //   此前根本不回传 result，导致从设置页打开每条记录输出恒为空。
+          const toolStepCount = stepList.filter((s) => s.kind === 'tool').length || (run.toolSteps?.length ?? 0);
+          const durMs = (() => {
+            const a = Date.parse(run.startedAt);
+            const b = Date.parse(run.endedAt);
+            if (Number.isFinite(a) && Number.isFinite(b) && b >= a) return b - a;
+            return stepList.reduce((s, x) => s + (Number(x.durationMs) || 0), 0);
+          })();
+          const durText = durMs >= 1000 ? (durMs / 1000).toFixed(1) + ' 秒' : durMs + ' ms';
           const llmOutput = (() => {
             if (typeof run.outputPreview === 'string' && run.outputPreview) return run.outputPreview;
             for (let i = stepList.length - 1; i >= 0; i--) {
               const s = stepList[i];
-              if (s?.kind === 'llm' && typeof s.result?.output === 'string') {
-                return s.result.output;
-              }
+              if (s?.kind === 'llm' && typeof s.result?.output === 'string') return s.result.output;
             }
             return '';
           })();
           const assessment = run.goalAssessment;
           const title = '运行详情 · ' + (run.botName ?? '本轮');
+          const statusTone = run.status === 'success' ? 'ok' : run.status === 'failed' ? 'err' : run.status === 'budget_exceeded' ? 'err' : 'warn';
+
+          const exportMd = () => {
+            const lines = [
+              '# ' + title,
+              '',
+              '- 运行 ID：' + run.id,
+              '- 时间：' + fmtTime(run.startedAt) + ' → ' + fmtTime(run.endedAt) + '（' + durText + '）',
+              '- 状态：' + statusText(run.status) + (run.dryRun ? '（演习）' : '（真实执行）'),
+              '- 触发：' + cTriggerText(run.trigger),
+              '- 花费：' + costLabel + (u.costKind === 'unknown' ? '（限额不生效）' : ''),
+              '- token：输入 ' + nfmt(u.inputTokens) + ' · 输出 ' + nfmt(u.outputTokens) + ' · 合计 ' + nfmt(totalTokens),
+              run.snapshotId ? '- 执行前快照：' + run.snapshotId : null,
+              '',
+              '## 运行输出',
+              '',
+              llmOutput || '（无文本输出）',
+              '',
+              '## 工具调用',
+              '',
+              ...((run.toolSteps ?? []).map((t) => '- ' + t.name + '（' + (t.durationMs ?? 0) + 'ms）' + (t.blocked ? ' [被拦截]' : '') + (t.error ? ' ' + (t.error.message ?? '') : ''))),
+              '',
+              '## 目标评估',
+              '',
+              assessment ? (assessment.note || '—') + (assessment.nextStep ? '\n下一步：' + assessment.nextStep : '') : '（无）',
+              '',
+              '## 演习预览',
+              '',
+              ...((run.dryRunPreviews ?? []).length
+                ? (run.dryRunPreviews ?? []).map((pv) => '- ' + pv.tool + '（' + pv.effect + '）' + (pv.target ? ' ' + pv.target : '') + (pv.note ? '\n  ' + pv.note : ''))
+                : ['（无）']),
+            ].filter((x) => x !== null);
+            const blob = new Blob([lines.join('\n')], { type: 'text/markdown;charset=utf-8' });
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = 'run-' + run.id + '.md';
+            document.body.appendChild(a); a.click();
+            setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 800);
+          };
+
+          const stat = (k, v, sub) => h(
+            'div',
+            { style: { minWidth: 0, padding: '9px 11px', border: `1px solid ${BORDER_L1}`, borderRadius: R_SM, background: BG_L2 || BG_L3 } },
+            h('div', { style: { fontSize: 10, color: LABEL_3 } }, k),
+            h('div', { style: { fontSize: 15, fontWeight: 600, color: LABEL_1, lineHeight: 1.4, overflowWrap: 'anywhere' } }, v),
+            sub ? h('div', { style: { fontSize: 10, color: LABEL_3 } }, sub) : null,
+          );
+
+          const toolRow = (t, i) => {
+            const cua = t.name === 'cua' || t.name === 'cua_run_code';
+            // P1：原始 /bot run 的工具 result 是 string，aggregate 给的是 resultPreview；
+            // 两种入口都能展开看到 args 与结果，不再只显示「没有记录额外错误」。
+            let rawResult = '';
+            if (!cua) {
+              if (typeof t.resultPreview === 'string') rawResult = t.resultPreview;
+              else if (typeof t.result === 'string') rawResult = t.result;
+              else if (typeof t.result?.output === 'string') rawResult = t.result.output;
+              else if (t.result !== undefined) { try { rawResult = JSON.stringify(t.result, null, 2); } catch { rawResult = String(t.result); } }
+            }
+            const resultLen = typeof t.resultLength === 'number' ? t.resultLength : rawResult.length;
+            const resultClip = rawResult.length > 4000 ? rawResult.slice(0, 4000) : rawResult;
+            let argsText = '';
+            if (!cua && t.args !== undefined) { try { argsText = JSON.stringify(t.args, null, 2); } catch { argsText = String(t.args); } }
+            if (argsText === '{}') argsText = '';
+            const hasDetail = !!(t.blocked?.reason || t.error || cua || resultClip || argsText);
+            return h(
+              'details',
+              { key: i, style: { marginTop: 6, border: `1px solid ${BORDER_L1}`, borderRadius: R_SM, background: BG_L3 } },
+              h(
+                'summary',
+                { style: { display: 'flex', alignItems: 'center', gap: 8, padding: '6px 8px', cursor: 'pointer', listStyle: 'none', fontSize: 11, color: LABEL_1 } },
+                h('span', { style: { color: LABEL_3, flexShrink: 0, width: 56 } }, nfmt(t.durationMs) + 'ms'),
+                h('span', { style: { fontFamily: 'ui-monospace, monospace' } }, t.name),
+                t.blocked ? h(Badge, { tone: 'warn' }, '策略/演习拦截') : null,
+                t.error ? h(Badge, { tone: 'err' }, t.error.code || '错误') : null,
+                cua ? h(Badge, { tone: 'warn' }, '外部操作 · 不可回滚') : null,
+                h('span', { style: { marginLeft: 'auto', color: LABEL_3 } }, '详情'),
+              ),
+              h(
+                'div',
+                { style: { padding: '6px 10px 8px', borderTop: `1px solid ${BORDER_L1}` } },
+                t.blocked?.reason ? h('div', { style: { fontSize: 11, color: WARN, whiteSpace: 'pre-wrap', lineHeight: 1.6 } }, t.blocked.reason) : null,
+                t.error ? h('div', { style: { fontSize: 11, color: ERR, whiteSpace: 'pre-wrap', lineHeight: 1.6 } }, (t.error.code ? t.error.code + ': ' : '') + (t.error.message ?? '')) : null,
+                cua ? h('div', { style: { fontSize: 11, color: WARN, lineHeight: 1.7, marginTop: 2 } }, '电脑操作在 Bot 工作区之外；工作区快照不能回滚它。审计只保留脱敏的方法 / 应用 / 结果码。') : null,
+                argsText ? h('div', { style: { marginTop: 6 } },
+                  h('div', { style: { fontSize: 10, color: LABEL_3, marginBottom: 3 } }, '调用参数'),
+                  h('pre', { style: { margin: 0, padding: 8, borderRadius: R_SM, background: BG_L2 || BG_L3, border: `1px solid ${BORDER_L1}`, color: LABEL_2, fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace', fontSize: 11, lineHeight: 1.65, whiteSpace: 'pre-wrap', wordBreak: 'break-word', maxHeight: 160, overflow: 'auto' } }, argsText),
+                ) : null,
+                resultClip ? h('div', { style: { marginTop: 6 } },
+                  h('div', { style: { fontSize: 10, color: LABEL_3, marginBottom: 3 } }, '结果预览 · ' + nfmt(resultLen) + ' 字' + (resultLen > resultClip.length ? '（已截断，最多展示 4000 字）' : '')),
+                  h('pre', { style: { margin: 0, padding: 8, borderRadius: R_SM, background: BG_L2 || BG_L3, border: `1px solid ${BORDER_L1}`, color: LABEL_2, fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace', fontSize: 11, lineHeight: 1.65, whiteSpace: 'pre-wrap', wordBreak: 'break-word', maxHeight: 200, overflow: 'auto' } }, resultClip + (resultLen > resultClip.length ? '\n…（已截断）' : '')),
+                ) : null,
+                !hasDetail ? h('div', { style: { fontSize: 11, color: LABEL_3 } }, '本轮没有记录参数或结果预览。') : null,
+              ),
+            );
+          };
+
+          const section = (titleText, sub, body) => h(
+            'div',
+            { style: { marginTop: 14, paddingTop: 12, borderTop: `1px solid ${BORDER_L1}` } },
+            h('div', { style: { display: 'flex', alignItems: 'baseline', gap: 8, marginBottom: 6 } },
+              h('div', { style: { fontSize: 12, fontWeight: 600, color: LABEL_2 } }, titleText),
+              sub ? h('div', { style: { fontSize: 10, color: LABEL_3 } }, sub) : null,
+            ),
+            body,
+          );
+
           return h(
             'div',
             {
@@ -161,217 +271,127 @@
                 position: 'fixed', inset: 0, zIndex: 10000,
                 background: 'rgba(0,0,0,.45)',
                 display: 'flex', alignItems: 'center', justifyContent: 'center',
-                fontFamily: FONT,
+                fontFamily: FONT, padding: 24, boxSizing: 'border-box',
               },
             },
             h(
               'div',
               {
                 onClick: (e) => e.stopPropagation(),
+                role: 'dialog',
+                'aria-modal': 'true',
                 style: {
-                  width: 520, maxHeight: '80vh', overflow: 'auto',
-                  background: BG_L3, borderRadius: R_LG, boxShadow: SHADOW,
-                  padding: 16,
+                  width: 'min(900px, 100%)', maxHeight: '88vh', display: 'flex', flexDirection: 'column',
+                  background: BG_L3, borderRadius: R_LG, boxShadow: SHADOW, overflow: 'hidden',
                 },
               },
-              // ---- 头部 ----
+              // 头部
               h(
                 'div',
-                { style: { display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 } },
-                h('div', { style: { fontSize: 14, fontWeight: 600, color: LABEL_1, flex: 1 } }, title),
+                { style: { display: 'flex', alignItems: 'center', gap: 8, padding: '12px 16px', borderBottom: `1px solid ${BORDER_L1}`, flex: 'none' } },
+                h('div', { style: { fontSize: 14, fontWeight: 600, color: LABEL_1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, title),
+                h('span', { style: { fontSize: 11, color: LABEL_3, fontFamily: 'ui-monospace, monospace' } }, '#' + run.id),
                 h(Badge, { tone: run.dryRun ? 'brand' : 'neutral' }, run.dryRun ? '演习' : '真实执行'),
-                h(
-                  'button',
-                  { onClick: onClose, type: 'button', style: { border: 'none', background: 'transparent', cursor: 'pointer', color: LABEL_2, fontSize: 14 } },
-                  '✕',
-                ),
+                h('button', {
+                  onClick: onClose, type: 'button',
+                  style: { marginLeft: 'auto', border: 'none', background: 'transparent', cursor: 'pointer', color: LABEL_2, fontSize: 14 },
+                  'aria-label': '关闭',
+                }, '✕'),
               ),
-              // ---- 概要 ----
+              // 滚动体
               h(
                 'div',
-                { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 12 } },
-                ...[
-                  ['状态', run.status],
-                  ['触发方式', run.trigger],
-                  ['开始', fmtTime(run.startedAt)],
-                  ['结束', fmtTime(run.endedAt)],
-                  ['步骤数', String(stepCount)],
-                  ['运行 ID', run.id],
-                ].map(([k, v]) =>
-                  h(
-                    'div',
-                    { key: k, style: { padding: '6px 8px', background: BG_L2 || BG_L3, borderRadius: R_SM } },
-                    h('div', { style: { fontSize: 10, color: LABEL_3 } }, k),
-                    h('div', { style: { fontSize: 12, color: LABEL_1, wordBreak: 'break-all' } }, v),
-                  ),
-                ),
-              ),
-              // ---- 费用（透明化核心块） ----
-              h(
-                'div',
-                { style: { padding: 10, borderRadius: R_MD, border: `1px solid ${BORDER_L1}`, marginBottom: 12 } },
-                h('div', { style: { fontSize: 11, fontWeight: 600, color: LABEL_2, marginBottom: 6 } }, '费用与渠道'),
+                { style: { padding: '14px 16px', overflowY: 'auto', flex: '1 1 auto', minHeight: 0 } },
                 h(
                   'div',
-                  { style: { display: 'flex', alignItems: 'baseline', gap: 8, marginBottom: 6 } },
-                  h('div', { style: { fontSize: 20, fontWeight: 600, color: costTone } }, costLabel),
-                  h(
-                    'span',
-                    { style: { fontSize: 11, color: u.costKind === 'free' ? OK : u.costKind === 'unknown' ? WARN : LABEL_3 } },
-                    u.costKind === 'free'
-                      ? '免费渠道（订阅内/免费模型，未产生 API 计费）'
-                      : u.costKind === 'unknown'
-                        ? '渠道无价目数据，无法计费'
-                        : '付费渠道（按 token 计价）',
-                  ),
+                  { style: { display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' } },
+                  h(Badge, { tone: statusTone }, statusText(run.status)),
+                  h('span', { style: { fontSize: 12, color: LABEL_2 } }, cWhen(run.startedAt) + ' · ' + cTriggerText(run.trigger)),
+                  h('span', { style: { marginLeft: 'auto', fontSize: 12, color: LABEL_3 } }, stepList.length + ' 步 · ' + toolStepCount + ' 次工具调用'),
                 ),
-                u.costNote ? h('div', { style: { fontSize: 10, color: LABEL_3, marginBottom: 4 } }, u.costNote) : null,
                 h(
                   'div',
-                  { style: { display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 4 } },
-                  ...tokenRows.map(([k, v]) =>
-                    h(
-                      'div',
-                      { key: k, style: { textAlign: 'center', padding: '4px 2px', background: BG_L3, borderRadius: R_XS } },
-                      h('div', { style: { fontSize: 10, color: LABEL_3 } }, k),
-                      h('div', { style: { fontSize: 12, color: LABEL_1 } }, String(Number(v) || 0)),
-                    ),
-                  ),
+                  { style: { display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0,1fr))', gap: 8, marginTop: 10 } },
+                  stat('耗时', durText),
+                  stat('花费', costLabel, u.costKind === 'unknown' ? '费用未知 · 限额不生效' : u.costKind === 'free' ? '免费渠道' : '按 token 计价'),
+                  stat('输入 / 输出', nfmt(u.inputTokens) + ' / ' + nfmt(u.outputTokens)),
+                  stat('token 总量', nfmt(totalTokens), '含缓存与思考'),
                 ),
-                h('div', { style: { fontSize: 10, color: LABEL_3, marginTop: 6 } }, `合计 ${totalTokens} tokens（含缓存与思考）`),
-              ),
-              // ---- 模型兜底说明 ----
-              run.modelFallback
-                ? h(
-                    'div',
-                    { style: { fontSize: 11, color: WARN, padding: '6px 8px', borderRadius: R_SM, background: BG_L3, marginBottom: 12 } },
-                    `⚠ ${run.modelFallback}`,
-                  )
-                : null,
-              // ---- 错误 ----
-              run.error
-                ? h(
-                    'div',
-                    { style: { fontSize: 11, color: ERR, padding: '6px 8px', borderRadius: R_SM, background: BG_L3, marginBottom: 12 } },
-                    `${run.error.code}: ${run.error.message}`,
-                  )
-                : null,
-              // ---- 工具调用 ----
-              run.toolSteps?.length
-                ? h(
-                    'div',
-                    { style: { marginBottom: 12 } },
-                    h('div', { style: { fontSize: 11, fontWeight: 600, color: LABEL_2, marginBottom: 4 } }, `工具调用（${run.toolSteps.length} 次）`),
-                    ...run.toolSteps.map((t, i) =>
-                      h(
-                        'div',
-                        { key: i, style: { display: 'flex', gap: 8, fontSize: 11, padding: '3px 0', color: LABEL_1 } },
-                        h('span', { style: { color: LABEL_3, width: 60, flexShrink: 0 } }, `${t.durationMs ?? 0}ms`),
-                        h('span', { style: { fontFamily: 'monospace' } }, t.name),
-                        t.blocked ? h(Badge, { tone: 'warn' }, '拦截') : null,
-                        t.error ? h('span', { style: { color: ERR, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, t.error.message ?? '') : null,
+                run.snapshotId ? h('div', { style: { fontSize: 11, color: LABEL_3, marginTop: 8 } }, '执行前快照：' + run.snapshotId) : null,
+                run.modelFallback ? h('div', { style: { fontSize: 11, color: WARN, padding: '6px 8px', borderRadius: R_SM, background: BG_L3, marginTop: 8 } }, '⚠ ' + run.modelFallback) : null,
+                run.error ? h('div', { style: { fontSize: 11, color: ERR, padding: '6px 8px', borderRadius: R_SM, background: BG_L3, marginTop: 8 } }, run.error.code + ': ' + run.error.message) : null,
+
+                // A2 演习预览
+                (() => {
+                  const previews = Array.isArray(run.dryRunPreviews) ? run.dryRunPreviews : [];
+                  if (!previews.length) return null;
+                  return section('演习预览', previews.length + ' 项被拦截的副作用', h('div', null,
+                    ...previews.slice(0, 10).map((pv, i) => h('div', { key: i, style: { marginTop: i ? 8 : 0 } },
+                      h('div', { style: { display: 'flex', gap: 8, alignItems: 'baseline', fontSize: 11, color: LABEL_1, flexWrap: 'wrap' } },
+                        h('span', { style: { fontFamily: 'ui-monospace, monospace' } }, pv.tool),
+                        h(Badge, { tone: pv.effect === 'external' ? 'warn' : 'neutral' }, pv.effect === 'external' ? '外部副作用' : pv.effect === 'local' ? '本地写' : '只读'),
+                        pv.target ? h('span', { style: { fontSize: 10, color: LABEL_3, wordBreak: 'break-all' } }, pv.target) : null,
                       ),
-                    ),
-                  )
-                : null,
-              // ---- 运行输出（全文可滚动；markdown 以等宽渲染；文件产物给路径提示） ----
-              (() => {
-                const out = llmOutput;
-                const chars = out.length;
-                // 文件产物识别：输出中引用的本地文件路径（Windows 盘符 / ~/.dsh 常见落点）
-                const FILE_EXT_RE = new RegExp("\\.(md|txt|json|ya?ml|log|csv|html?|tgz|zip|png|jpe?g)$", "i");
-                const FILE_PATH_RE = new RegExp("([A-Za-z]:\\\\[^\\s\"]+\\.[a-z0-9]{2,4})|(~\\/\\.dsh\\/[^\\s\"]+\\.[a-z0-9]{2,4})", "gi");
-                const pathMatches = [];
-                for (const p of out.match(FILE_PATH_RE) || []) {
-                  if (FILE_EXT_RE.test(p) && !pathMatches.includes(p)) pathMatches.push(p);
-                }
-                const truncated = out.includes('[已截断') || chars >= 50_000;
-                return h(
-                  'div',
-                  null,
-                  h(
-                    'div',
-                    { style: { display: 'flex', alignItems: 'baseline', gap: 8, marginBottom: 4 } },
-                    h('div', { style: { fontSize: 11, fontWeight: 600, color: LABEL_2 } }, '运行输出'),
-                    h(
-                      'div',
-                      { style: { fontSize: 10, color: LABEL_3, flex: 1 } },
-                      chars ? `${chars.toLocaleString()} 字${truncated ? '（超长已截断，完整全文见 runs 归档 JSON）' : ''}` : '',
-                    ),
-                    chars
-                      ? h(
-                          'button',
-                          {
-                            type: 'button',
-                            onClick: () => {
-                              try { navigator.clipboard.writeText(out); } catch {}
-                            },
-                            style: {
-                              border: 'none', background: 'transparent', cursor: 'pointer',
-                              fontSize: 10, color: BRAND, textDecoration: 'underline',
-                            },
-                          },
-                          '复制全文',
-                        )
-                      : null,
-                  ),
-                  // 文件产物提示：报告落盘/导出的路径让用户找得到
-                  pathMatches.length
-                    ? h(
-                        'div',
-                        {
-                          style: {
-                            fontSize: 10, color: BRAND, padding: '5px 8px', marginBottom: 4,
-                            borderRadius: R_SM, background: BG_L3, lineHeight: 1.7,
-                          },
+                      pv.diff ? h('pre', {
+                        style: { margin: '6px 0 0', padding: 8, borderRadius: R_SM, background: BG_L3, fontSize: 11, lineHeight: 1.65, maxHeight: 180, overflow: 'auto', whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' },
+                      }, ...pv.diff.split('\n').map((line, li) => h('div', {
+                        key: li,
+                        style: {
+                          color: line.startsWith('+') ? OK : line.startsWith('-') ? ERR : LABEL_1,
+                          background: line.startsWith('+') ? 'color-mix(in srgb, ' + OK + ' 10%, transparent)' : line.startsWith('-') ? 'color-mix(in srgb, ' + ERR + ' 10%, transparent)' : 'transparent',
                         },
-                        '📎 本轮提到的文件产物：',
-                        ...pathMatches.slice(0, 5).map((p, i) =>
-                          h(
-                            'div',
-                            { key: i, style: { fontFamily: 'ui-monospace, monospace', wordBreak: 'break-all' } },
-                            p,
-                          ),
-                        ),
-                      )
-                    : null,
-                  h(
-                    'div',
-                    {
-                      style: {
-                        fontSize: 11, color: LABEL_1, padding: 8, borderRadius: R_SM,
-                        background: BG_L3, whiteSpace: 'pre-wrap', wordBreak: 'break-word',
-                        fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
-                        maxHeight: 260, overflow: 'auto', lineHeight: 1.6,
-                      },
-                    },
-                    out || '（无文本输出——若本轮产出为文件，见上方路径提示或运行归档）',
+                      }, line || ' '))) : null,
+                      pv.note ? h('div', { style: { fontSize: 10, color: WARN, marginTop: 4, lineHeight: 1.6 } }, pv.note) : null,
+                      pv.truncated ? h('div', { style: { fontSize: 10, color: LABEL_3, marginTop: 2 } }, '已截断（最多 2000 字符）') : null,
+                    )),
+                      h('div', { style: { fontSize: 10, color: LABEL_3, marginTop: 6 } }, '演习没有执行这些工具；真实执行前仍会按既有策略与确认闸门。'),
+                  ));
+                })(),
+
+                // 产出
+                section('本轮产出', (llmOutput.length ? llmOutput.length.toLocaleString() + ' 字' : '无文本'), h('div', null,
+                  h('div', { style: { display: 'flex', gap: 8, marginBottom: 4 } },
+                    h('button', {
+                      type: 'button', onClick: () => { try { navigator.clipboard.writeText(llmOutput); } catch {} },
+                      style: { border: 'none', background: 'transparent', cursor: 'pointer', fontSize: 10, color: BRAND, textDecoration: 'underline', padding: 0 },
+                    }, '复制全文'),
                   ),
-                );
-              })(),
-              // ---- 目标评估（0.3.8：这轮对目标产生了什么影响） ----
-              assessment
-                ? h(
-                    'div',
-                    { style: { padding: 10, borderRadius: R_MD, border: `1px solid ${BORDER_L1}`, marginTop: 12 } },
-                    h('div', { style: { fontSize: 11, fontWeight: 600, color: LABEL_2, marginBottom: 6 } }, '目标评估'),
-                    h(
-                      'div',
-                      { style: { fontSize: 12, lineHeight: 1.7, color: LABEL_1, whiteSpace: 'pre-wrap' } },
-                      assessment.note || '（本轮没有留下评估说明）',
-                    ),
-                    assessment.nextStep
-                      ? h(
-                          'div',
-                          { style: { fontSize: 11, lineHeight: 1.7, color: LABEL_3, marginTop: 6 } },
-                          '下一步：' + assessment.nextStep,
-                        )
-                      : null,
-                    assessment.needsHuman
-                      ? h('div', { style: { fontSize: 11, color: WARN, marginTop: 6 } }, '⭐ 这轮认为需要你介入')
-                      : null,
-                  )
-                : null,
+                  h('pre', {
+                    style: { margin: 0, fontSize: 11, color: LABEL_1, padding: 8, borderRadius: R_SM, background: BG_L3, whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace', maxHeight: 260, overflow: 'auto', lineHeight: 1.6 },
+                  }, llmOutput || '（无文本输出——若本轮产出为文件，见运行归档或工具详情）'),
+                )),
+
+                // 工具调用
+                section('工具调用', toolStepCount + ' 次', h('div', null,
+                  (run.toolSteps?.length
+                    ? run.toolSteps.map(toolRow)
+                    : (stepList.filter((s) => s.kind === 'tool').length
+                      ? stepList.filter((s) => s.kind === 'tool').map(toolRow)
+                      : h('div', { style: { fontSize: 11, color: LABEL_3 } }, '本轮没有工具调用。'))),
+                )),
+
+                // 目标评估
+                section('目标评估', '对当前目标的影响', h('div', null,
+                  h('div', { style: { fontSize: 12, lineHeight: 1.7, color: LABEL_1, whiteSpace: 'pre-wrap' } }, assessment?.note || '（本轮没有留下评估说明）'),
+                  assessment?.nextStep ? h('div', { style: { fontSize: 11, lineHeight: 1.7, color: LABEL_3, marginTop: 6 } }, '下一步：' + assessment.nextStep) : null,
+                  assessment?.needsHuman ? h('div', { style: { fontSize: 11, color: WARN, marginTop: 6 } }, '⭐ 这轮认为需要你介入（提醒类不阻塞巡检）') : null,
+                )),
+              ),
+              // 底部
+              h(
+                'div',
+                { style: { display: 'flex', alignItems: 'center', gap: 8, padding: '10px 16px', borderTop: `1px solid ${BORDER_L1}`, flex: 'none', background: BG_L2 || BG_L3 } },
+                h('button', {
+                  type: 'button', onClick: exportMd,
+                  style: { display: 'inline-flex', alignItems: 'center', gap: 6, height: 28, padding: '0 10px', borderRadius: R_SM, border: `1px solid ${BORDER_L2}`, background: 'transparent', color: LABEL_1, cursor: 'pointer', fontSize: 12, fontFamily: FONT },
+                }, '导出这条 .md'),
+                h('span', { style: { fontSize: 10, color: LABEL_3 } }, '含全文输出、工具调用、演习预览与目标评估'),
+                h('span', { style: { flex: 1 } }),
+                h('button', {
+                  type: 'button', onClick: onClose,
+                  style: { height: 28, padding: '0 12px', borderRadius: R_SM, border: 'none', background: BRAND, color: LABEL_FG, cursor: 'pointer', fontSize: 12, fontWeight: 500, fontFamily: FONT },
+                }, '关闭'),
+              ),
             ),
           );
         }

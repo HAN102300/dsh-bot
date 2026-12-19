@@ -28,7 +28,8 @@ import { createLlmInvoker, createToolInvoker, lastToolProbeMethod } from './llm/
 import { makeBotApiRoutes } from './api/routes.js';
 import { buildDoctorReport } from './doctor.js';
 import { registerDoctorTool } from './tools/doctor.js';
-import type { BotPluginConfig, ReasoningEffort } from './types.js';
+import { configureToolSideEffects, type BotPluginConfig, type ReasoningEffort, type SideEffect } from './types.js';
+import { mergeOverrides, readOverrides, type RuntimeOverrides } from './config-store.js';
 
 export const name = 'dsh-bot';
 
@@ -104,6 +105,34 @@ export function normalizeConfig(raw?: Partial<BotPluginConfig>): BotPluginConfig
   if (!cfg.homeDir?.trim()) {
     cfg.homeDir = DEFAULT_CONFIG.homeDir;
   }
+
+  // ⭐ B2：只接受 none/local/external；CUA 由 sideEffectOf 固定 external，无法被配置降级。
+  const cleanEffects: Record<string, SideEffect> = {};
+  if (cfg.toolSideEffects && typeof cfg.toolSideEffects === 'object') {
+    for (const [name, eff] of Object.entries(cfg.toolSideEffects)) {
+      if ((eff === 'none' || eff === 'local' || eff === 'external') && !name.startsWith('cua')) cleanEffects[name] = eff;
+    }
+  }
+  cfg.toolSideEffects = cleanEffects;
+  configureToolSideEffects(cleanEffects);
+
+  // ⭐ B3：自定义价格 / 免费模型白名单（非法条目直接丢弃，避免坏数据影响计费）
+  const cleanPricing: Record<string, { inHit: number; inMiss: number; out: number }> = {};
+  if (cfg.pricing && typeof cfg.pricing === 'object') {
+    for (const [key, val] of Object.entries(cfg.pricing)) {
+      if (val && [val.inHit, val.inMiss, val.out].every((n) => Number.isFinite(n) && n >= 0)) {
+        cleanPricing[key] = { inHit: Number(val.inHit), inMiss: Number(val.inMiss), out: Number(val.out) };
+      }
+    }
+  }
+  cfg.pricing = cleanPricing;
+  cfg.freeModels = Array.isArray(cfg.freeModels) ? cfg.freeModels.filter((x) => typeof x === 'string' && x.trim()).map((x) => x.trim()) : [];
+  cfg.unknownPricePolicy = cfg.unknownPricePolicy === 'estimate' ? 'estimate' : 'warn';
+
+  // ⭐ B1：默认 [] = 仅本机；只接受不带协议/路径的 host（可带端口）
+  cfg.trustedHosts = Array.isArray(cfg.trustedHosts)
+    ? cfg.trustedHosts.filter((x) => typeof x === 'string' && /^[a-z0-9.-]+(?:\d+)?$/i.test(x.trim().replace(/:\d+$/, ''))).map((x) => x.trim().toLowerCase())
+    : [];
 
   return cfg;
 }
@@ -555,12 +584,27 @@ function applyInner(ctx: Context, rawConfig?: Partial<BotPluginConfig>): void {
         'bot_run 的自由任务与 routine_draft 需要它；纯流程执行（routine_run）不受影响。',
     );
   };
+  // v0.4.0：运行期配置对象（稳定引用）。面板写入 overrides 后直接改这里，
+  // 让计费 / 副作用 / trustedHosts 立即生效，不必重启宿主。
+  const runtimeCfg: RuntimeOverrides = {
+    trustedHosts: config.trustedHosts ?? [],
+    toolSideEffects: config.toolSideEffects ?? {},
+    pricing: config.pricing ?? {},
+    freeModels: config.freeModels ?? [],
+    unknownPricePolicy: config.unknownPricePolicy ?? 'warn',
+  };
+  try {
+    const over = readOverrides(config.homeDir);
+    Object.assign(runtimeCfg, mergeOverrides(runtimeCfg, over));
+    configureToolSideEffects(runtimeCfg.toolSideEffects);
+  } catch { /* 覆盖层坏了不影响默认配置 */ }
+
   let llmImpl: LlmInvoker = llmFallback;
 
   try {
     const llmSvc = (ctx as any).llm;
     if (llmSvc) {
-      llmImpl = createLlmInvoker(ctx);
+      llmImpl = createLlmInvoker(ctx, runtimeCfg);
       llmReady = true;
       diag.llmReady = true;
     } else {
@@ -933,6 +977,10 @@ function applyInner(ctx: Context, rawConfig?: Partial<BotPluginConfig>): void {
       //    能自动切换到真实可用的模型，而不是直接 400 拦住用户。
       //    与 Bot 执行路径共用同一份逻辑（见上方 resolveRunnableModel）。
       resolveRunnableModel: (bot: any) => resolveRunnableModelFor(bot),
+      trustedHosts: () => runtimeCfg.trustedHosts ?? [],
+      runtimeConfig: runtimeCfg,
+      homeDir: config.homeDir,
+      getHostTools: () => toolInvoker.list(),
     });
 
     // ⚠️ 关键：不能用 ctx.inject() —— 服务不存在时回调永不执行且无报错。

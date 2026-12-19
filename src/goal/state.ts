@@ -55,7 +55,10 @@ const LEGAL_TRANSITIONS: Record<GoalActor, Array<[GoalStatus | '(none)', GoalSta
   bot: [
     ['active', 'pending_confirmation'],
     ['active', 'blocked'],
+    ['active', 'awaiting_review'],
     ['pending_confirmation', 'blocked'],
+    ['pending_confirmation', 'awaiting_review'],
+    ['awaiting_review', 'blocked'],
     // 注意：这里没有 → achieved，没有 → abandoned，没有 proposed → active
   ],
   human: [
@@ -63,11 +66,16 @@ const LEGAL_TRANSITIONS: Record<GoalActor, Array<[GoalStatus | '(none)', GoalSta
     ['proposed', 'active'],
     ['active', 'pending_confirmation'],
     ['active', 'blocked'],
+    ['active', 'awaiting_review'],
     ['active', 'achieved'],
     ['active', 'abandoned'],
     ['pending_confirmation', 'active'], // 驳回
     ['pending_confirmation', 'achieved'],
+    ['pending_confirmation', 'awaiting_review'],
     ['pending_confirmation', 'abandoned'],
+    ['awaiting_review', 'active'], // 已查看 / 无需动作，继续巡检
+    ['awaiting_review', 'blocked'],
+    ['awaiting_review', 'abandoned'],
     ['blocked', 'active'],
     ['blocked', 'abandoned'],
   ],
@@ -123,13 +131,13 @@ export function isTerminal(status: GoalStatus): boolean {
 
 /** 是否是"活的"目标（需要出现在面板主区、参与评估） */
 export function isLive(status: GoalStatus): boolean {
-  return status === 'active' || status === 'pending_confirmation' || status === 'blocked';
+  return status === 'active' || status === 'pending_confirmation' || status === 'blocked' || status === 'awaiting_review';
 }
 
 /** 是否需要在面板上向人求助 */
 export function needsAttention(goal: GoalState | undefined): boolean {
   if (!goal) return false;
-  return goal.status === 'pending_confirmation' || goal.status === 'blocked';
+  return goal.status === 'pending_confirmation' || goal.status === 'blocked' || goal.status === 'awaiting_review';
 }
 
 /** 状态的中文标签 */
@@ -138,6 +146,7 @@ export function goalStatusLabel(status: GoalStatus): string {
     proposed: '待接受',
     active: '进行中',
     pending_confirmation: '待你确认',
+    awaiting_review: '待你查看',
     achieved: '已达成',
     blocked: '卡住了',
     abandoned: '已放弃',
@@ -160,7 +169,7 @@ export interface CreateGoalInput {
   type?: GoalType;
   progress?: string;
   nextStep?: string;
-  /** ⭐ 执行节奏（cron）。没有它，目标不会自动跑。 */
+  /** ⭐ 执行节奏（cron）**只属于 standing（常驻守护）**；一次性目标不设周期。 */
   cadence?: string;
 }
 
@@ -170,10 +179,14 @@ export function createGoal(id: string, input: CreateGoalInput, nowIso: string): 
   if (!description) {
     throw new BotError('INVALID_ARGS', '目标描述不能为空');
   }
+  const type = input.type ?? 'one-shot';
+  if (input.cadence && type !== 'standing') {
+    throw new BotError('INVALID_ARGS', '一次性目标不支持周期执行（cadence）；需要按周期反复执行，请把目标类型设为「常驻守护」');
+  }
 
   return {
     id,
-    type: input.type ?? 'one-shot',
+    type,
     description,
     status: 'active',
     progress: input.progress ?? '尚未开始',
@@ -182,7 +195,7 @@ export function createGoal(id: string, input: CreateGoalInput, nowIso: string): 
     nextStep: input.nextStep,
     needsHuman: false,
     ...(input.cadence ? { cadence: input.cadence } : {}),
-    ...(input.type === 'standing' ? { cycleCount: 0 } : {}),
+    ...(type === 'standing' ? { cycleCount: 0 } : {}),
   };
 }
 
@@ -298,8 +311,8 @@ export function transitionGoal(
   if (to === 'achieved' || to === 'abandoned') {
     next.needsHuman = false;
   }
-  // blocked 一定需要人介入
-  if (to === 'blocked') {
+  // blocked / awaiting_review 都需要人看一眼，但后者不停止调度
+  if (to === 'blocked' || to === 'awaiting_review') {
     next.needsHuman = true;
   }
   // pending_confirmation 本质也是在等人——数据上要说实话，
@@ -369,15 +382,19 @@ export function applyAssessment(
     evidence: goal.evidence,
   };
 
-  // ① 人需要介入：优先于"完成"判定
-  //    因为"我卡住了"比"我做完了"更需要被看见
-  if (assessment.needsHuman && goal.status !== 'blocked') {
+  // ① 人需要介入：优先于完成判定，但要区分「卡住」与「待你查看」。
+  //    只有明确表达无法继续 / 卡住才停调度；普通提醒进入 awaiting_review，巡检继续。
+  if (assessment.needsHuman) {
+    const text = String((assessment.note ?? '') + ' ' + (assessment.nextStep ?? ''));
+    const hard = /无法继续|不能继续|无法推进|卡住|阻断|权限不足|无权限|缺少权限|unauthorized|forbidden|denied|blocker|cannot\s+continue/i.test(text);
+    const target: GoalStatus = hard ? 'blocked' : 'awaiting_review';
+    const patch = { ...progressPatch, progress: assessment.note ?? goal.progress, needsHuman: true };
+    if (goal.status === target) {
+      return { goal: updateProgress(goal, patch, now), effect: target === 'blocked' ? 'blocked' : 'review' };
+    }
     return {
-      goal: transitionGoal(goal, 'blocked', 'bot', now, {
-        ...progressPatch,
-        progress: assessment.note ?? goal.progress,
-      }),
-      effect: 'blocked',
+      goal: transitionGoal(goal, target, 'bot', now, patch),
+      effect: target === 'blocked' ? 'blocked' : 'review',
     };
   }
 

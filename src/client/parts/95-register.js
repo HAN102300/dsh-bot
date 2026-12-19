@@ -67,6 +67,11 @@
         try {
           const NOTIFY_POLL_MS = 60_000;
           const lastSeenKey = 'dsh-bot:lastSeenRunAt';
+          const lastBriefKey = 'dsh-bot:lastBriefDay';
+          /** 简报日界与 /brief 一致（Asia/Shanghai）；通知时刻按本机钟面（09:00）。 */
+          const briefDayKey = (d) => {
+            try { return d.toLocaleDateString('en-CA', { timeZone: 'Asia/Shanghai' }); } catch { return d.toISOString().slice(0, 10); }
+          };
           const readLastSeen = () => {
             try {
               return Number(localStorage.getItem(lastSeenKey)) || 0;
@@ -86,6 +91,20 @@
             if (start === end) return false;
             if (start < end) return cur >= start && cur < end;
             return cur >= start || cur < end; // 跨午夜
+          };
+
+          const showSystemNotification = (title, body, tag) => {
+            try {
+              if (typeof Notification === 'undefined') return false;
+              if (Notification.permission !== 'granted') return false;
+              const n = new Notification(title, { body, tag, silent: false });
+              n.onclick = () => {
+                try { window.focus(); } catch {}
+              };
+              return true;
+            } catch {
+              return false;
+            }
           };
 
           const fireNotification = (botName, run) => {
@@ -111,17 +130,8 @@
             const body = `${new Date(run.startedAt).toLocaleTimeString('zh-CN')} · ${cost} · #${String(run.id).slice(0, 8)}` +
               (run.error?.message ? ` · ${String(run.error.message).slice(0, 80)}` : '') +
               (run.outputPreview ? `\n${run.outputPreview.slice(0, 100)}` : '');
-            try {
-              if (typeof Notification === 'undefined') return;
-              if (Notification.permission === 'granted') {
-                const n = new Notification(title, { body, tag: run.id, silent: false });
-                n.onclick = () => {
-                  try { window.focus(); } catch {}
-                };
-              }
-            } catch {
-              /* 通知失败不影响主流程 */
-            }
+            /* 通知失败不影响主流程 */
+            return showSystemNotification(title, body, run.id);
           };
 
           let notifying = false;
@@ -142,12 +152,39 @@
           };
 
           const notifyTick = async () => {
+            /** 每日简报：09:00（本机时间）之后弹一次昨天（Asia/Shanghai 日界）的汇总；每天只一次。 */
+            const maybeDailyBrief = async (globalSettings) => {
+              if (!globalSettings?.notifySystem || globalSettings.dailyBrief !== true) return;
+              if (inQuietHours(globalSettings.quietHours)) return;
+              const now = new Date();
+              if (now.getHours() < 9) return;
+              const day = briefDayKey(new Date(now.getTime() - 86400000));
+              try { if (localStorage.getItem(lastBriefKey) === day) return; } catch { /* 无 localStorage 时仍可通知 */ }
+              let bJson = null;
+              try {
+                const bRes = await fetch('/_dsh-bot/brief?day=' + encodeURIComponent(day) + '&archive=0', { headers: { accept: 'application/json' } });
+                bJson = await bRes.json();
+              } catch { return; }
+              if (!bJson?.ok) return;
+              const totals = bJson.value?.totals ?? {};
+              const delivered = totals.runs > 0
+                ? showSystemNotification(
+                    'dsh-bot 每日简报 · ' + day,
+                    totals.ok + ' 成功 / ' + totals.failed + ' 失败 · ¥' + Number(totals.costCny ?? 0).toFixed(4) +
+                      (totals.unknownRuns ? ' · 另 ' + totals.unknownRuns + ' 次费用未知' : '') +
+                      (totals.needHuman ? ' · ' + totals.needHuman + ' 条需要你处理' : ''),
+                    'dsh-bot-brief-' + day,
+                  )
+                : true;
+              if (delivered) { try { localStorage.setItem(lastBriefKey, day); } catch { /* 已展示过，本会话内不再重复 */ } }
+            };
             if (notifying) return;
             notifying = true;
             try {
               const sRes = await fetch('/_dsh-bot/settings', { headers: { accept: 'application/json' } });
               const sJson = await sRes.json();
               const globalSettings = sJson?.ok ? sJson.value?.effective : null;
+              await maybeDailyBrief(globalSettings);
 
               const oRes = await fetch('/_dsh-bot/overview', { headers: { accept: 'application/json' } });
               const oJson = await oRes.json();
@@ -179,7 +216,13 @@
                   // v0.3.1 体验修正：手动触发（用户点了「执行」在等结果）→ 成功也响；
                   // 只有自动轮（goal/schedule）才按「仅异常时打扰」静默成功。
                   const manualRun = run.trigger === 'manual';
-                  if (settings.notifyOnlyOnDecision !== true || attention || manualRun) {
+                  // 每日简报开启：成功的单次运行交给第二天 09:00 的一份汇总；
+                  // 失败 / 部分成功 / 需要你拍板（attention）以及普通模式仍按原规则逐条通知。
+                  const briefMode = settings.dailyBrief === true;
+                  const shouldNotify = briefMode
+                    ? attention
+                    : settings.notifyOnlyOnDecision !== true || attention || manualRun;
+                  if (shouldNotify) {
                     fireNotification(b.name, run);
                   }
                 }
@@ -246,8 +289,6 @@
 });
 
 })();
-
-
 
 
 

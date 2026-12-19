@@ -12,6 +12,7 @@
  * - src/client/parts/80-sidebar-icon.js
  * - src/client/parts/85-dockbar.js
  * - src/client/parts/90-console.js
+ * - src/client/parts/92-console-v04.js
  * - src/client/parts/95-register.js
  */
 
@@ -628,14 +629,16 @@ function injectStyle() {
 .${NS}-c-tabs .grow { flex: 1; }
 .${NS}-c-tabs .meta { font-size: 12px; line-height: 18px; color: var(--c-l3); }
 
-/* 数字条 */
+/* 数字条：P2 对齐融合稿的四张独立圆角卡（不再共用一条长边框） */
 .${NS}-c-stats {
-  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
-  margin-top: 16px; border: 1px solid var(--c-stroke); background: var(--c-card);
-  border-radius: var(--c-r-lg); overflow: hidden;
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px;
+  margin-top: 16px; border: 0; background: transparent;
+  border-radius: 0; overflow: visible;
 }
-.${NS}-c-stat { padding: 14px 16px; border-left: 1px solid var(--c-stroke); min-width: 0; }
-.${NS}-c-stat:first-child { border-left: 0; }
+.${NS}-c-stat {
+  padding: 14px 16px; min-width: 0; border: 1px solid var(--c-stroke);
+  background: var(--c-card); border-radius: var(--c-r-lg);
+}
 .${NS}-c-stat .k { font-size: 11px; line-height: 16px; font-weight: 500; color: var(--c-l3); }
 .${NS}-c-stat .v {
   margin-top: 2px; font-size: 28px; line-height: 34px; font-weight: 600;
@@ -1124,8 +1127,9 @@ select.${NS}-c-input { appearance: auto; }
   .${NS}-c-ws, .${NS}-c-split { grid-template-columns: minmax(0, 1fr); }
   .${NS}-c-split .${NS}-c-rail { display: none; }
   .${NS}-c-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .${NS}-c-stat:nth-child(3) { border-left: 0; }
-  .${NS}-c-stat:nth-child(n+3) { border-top: 1px solid var(--c-stroke); }
+}
+@media (max-width: 640px) {
+  .${NS}-c-newbot-grid { grid-template-columns: minmax(0, 1fr) !important; }
 }
 
   /* ---------- v0.3.9 dock 快捷条 ---------- */
@@ -1279,6 +1283,79 @@ select.${NS}-c-input { appearance: auto; }
     max-width: min(520px, 80vw);
     text-align: center; line-height: 18px;
   }
+
+/* ============================================================
+   v0.4.0 · 概览 / 运行历史 / 每日简报
+   用户 2026-12-17 明确要求：
+   1) 单 Bot 单行、2+ Bot 双列；
+   2) 运行历史是真分页，不是滚动列表；
+   3) 每日简报卡片等高、卡间有间距。
+   ============================================================ */
+.${NS}-c-overview-head { display: flex; align-items: flex-end; gap: 12px; margin-top: 18px; flex-wrap: wrap; }
+.${NS}-c-overview-title { margin: 0; font-size: 20px; line-height: 28px; font-weight: 600; letter-spacing: -0.01em; color: var(--c-l1, #ededf0); }
+.${NS}-c-overview-sub { margin: 3px 0 0; font-size: 13px; line-height: 20px; color: var(--c-l3, #76777e); }
+.${NS}-c-overview-head .btn { margin-left: auto; }
+.${NS}-c-overview-note { margin-top: 12px; font-size: 12px; line-height: 20px; color: var(--c-l3, #76777e); padding: 9px 11px; border-radius: 8px; background: var(--c-layer2, rgba(255,255,255,.03)); border: 0.5px solid var(--c-stroke, rgba(255,255,255,.06)); }
+.${NS}-c-botcard { min-width: 0; display: flex; flex-direction: column; gap: 9px; padding: 15px 16px; background: var(--c-layer1, rgba(255,255,255,.02)); border: 1px solid var(--c-stroke, rgba(255,255,255,.08)); border-radius: 10px; transition: border-color .15s ease, background .15s ease; }
+.${NS}-c-botcard:hover { border-color: color-mix(in srgb, var(--c-brand, #e07856) 38%, var(--c-stroke, rgba(255,255,255,.08))); background: var(--c-hover, rgba(255,255,255,.04)); }
+.${NS}-c-botcard:focus-visible { outline: 2px solid color-mix(in srgb, var(--c-brand, #e07856) 70%, transparent); outline-offset: 2px; }
+.${NS}-c-botcard-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.${NS}-c-botcard-name { font-size: 15px; line-height: 22px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.${NS}-c-botcard-head .pill { margin-left: auto; flex: none; }
+.${NS}-c-botcard-role { font-size: 13px; line-height: 20px; color: var(--c-l2, #a8a9af); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-height: 20px; }
+.${NS}-c-botcard-meta { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12px; line-height: 19px; color: var(--c-l3, #76777e); padding-top: 8px; border-top: 0.5px solid var(--c-stroke, rgba(255,255,255,.06)); }
+.${NS}-c-botcard-foot { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12px; line-height: 19px; color: var(--c-l3, #76777e); }
+.${NS}-c-subtabs { display: flex; align-items: center; gap: 8px; margin-top: 14px; padding-bottom: 2px; }
+.${NS}-c-subtab { height: 28px; padding: 0 12px; border-radius: 999px; border: 0.5px solid var(--c-stroke, rgba(255,255,255,.08)); background: transparent; color: var(--c-l3, #76777e); font-size: 12px; font-weight: 500; cursor: pointer; font-family: inherit; }
+.${NS}-c-subtab:hover { color: var(--c-l1, #ededf0); background: var(--c-hover, rgba(255,255,255,.06)); }
+.${NS}-c-subtab.active { background: var(--c-layer3, rgba(255,255,255,.08)); color: var(--c-l1, #ededf0); border-color: transparent; }
+.${NS}-c-pager { display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; margin-top: 10px; padding-top: 10px; border-top: 0.5px solid var(--c-stroke, rgba(255,255,255,.06)); }
+.${NS}-c-pager .num { font-size: 11px; color: var(--c-l3, #76777e); }
+.${NS}-c-brief-stat { min-width: 0; padding: 10px 12px; border: 0.5px solid var(--c-stroke, rgba(255,255,255,.06)); border-radius: 8px; background: var(--c-layer2, rgba(255,255,255,.03)); display: flex; flex-direction: column; gap: 3px; }
+.${NS}-c-brief-stat span { font-size: 11px; line-height: 17px; color: var(--c-l3, #76777e); }
+.${NS}-c-brief-stat b { font-size: 15px; line-height: 22px; font-weight: 600; color: var(--c-l1, #ededf0); overflow-wrap: anywhere; }
+.${NS}-c-brief-stat small { font-size: 11px; line-height: 17px; color: var(--c-l3, #76777e); }
+.${NS}-c-brief-item { display: flex; flex-direction: column; gap: 3px; padding: 9px 10px; border: 0.5px solid color-mix(in srgb, var(--c-warn, #e0b15c) 26%, transparent); border-radius: 8px; background: color-mix(in srgb, var(--c-warn, #e0b15c) 6%, transparent); margin-bottom: 8px; }
+.${NS}-c-brief-item:last-child { margin-bottom: 0; }
+.${NS}-c-brief-item b { font-size: 12px; color: var(--c-l1, #ededf0); font-weight: 500; }
+.${NS}-c-brief-item span { font-size: 12px; line-height: 19px; color: var(--c-l2, #a8a9af); }
+.${NS}-c-brief-line { padding: 9px 10px; border-bottom: 0.5px solid var(--c-stroke, rgba(255,255,255,.06)); }
+.${NS}-c-brief-line:last-child { border-bottom: 0; }
+.${NS}-c-brief-bot { display: flex; align-items: baseline; gap: 10px; font-size: 13px; font-weight: 500; color: var(--c-l1, #ededf0); min-width: 0; }
+.${NS}-c-brief-bot span { margin-left: auto; font-size: 11px; font-weight: 400; color: var(--c-l3, #76777e); white-space: nowrap; }
+.${NS}-c-brief-say { margin-top: 3px; font-size: 12px; line-height: 19px; color: var(--c-l2, #a8a9af); }
+
+/* v0.4.0 · 高级配置 / CUA / 漏斗 / 配方包 通用小件 */
+.${NS}-c-note { margin-top: 6px; padding: 8px 10px; border-radius: 8px; font-size: 12px; line-height: 18px; color: var(--c-l2, #a8a9af); background: var(--c-layer2, rgba(255,255,255,.03)); border: 0.5px solid var(--c-stroke, rgba(255,255,255,.06)); }
+.${NS}-c-note.ok { border-color: color-mix(in srgb, var(--c-ok, #6cc08b) 30%, transparent); background: color-mix(in srgb, var(--c-ok, #6cc08b) 6%, transparent); }
+.${NS}-c-note.warn { border-color: color-mix(in srgb, var(--c-warn, #e0b15c) 30%, transparent); background: color-mix(in srgb, var(--c-warn, #e0b15c) 6%, transparent); }
+.${NS}-c-note.err { border-color: color-mix(in srgb, var(--c-err, #e06c75) 34%, transparent); background: color-mix(in srgb, var(--c-err, #e06c75) 7%, transparent); }
+.${NS}-c-adv-sec { margin-top: 14px; padding-top: 12px; border-top: 0.5px solid var(--c-stroke, rgba(255,255,255,.06)); }
+.${NS}-c-adv-sec:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+.${NS}-c-adv-title { font-size: 13px; line-height: 20px; font-weight: 600; color: var(--c-l1, #ededf0); }
+.${NS}-c-kv { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border: 0.5px solid var(--c-stroke, rgba(255,255,255,.06)); border-radius: 8px; background: var(--c-layer2, rgba(255,255,255,.03)); min-width: 0; }
+.${NS}-c-kv span { font-size: 11px; line-height: 17px; color: var(--c-l3, #76777e); }
+.${NS}-c-kv b { font-size: 12px; line-height: 19px; font-weight: 500; color: var(--c-l1, #ededf0); overflow-wrap: anywhere; }
+.${NS}-c-chip { display: inline-flex; align-items: center; height: 24px; padding: 0 8px; border-radius: 999px; border: 0.5px solid color-mix(in srgb, var(--c-warn, #e0b15c) 34%, transparent); background: color-mix(in srgb, var(--c-warn, #e0b15c) 8%, transparent); font-size: 11px; color: var(--c-l1, #ededf0); }
+.${NS}-c-rule { display: flex; align-items: center; gap: 10px; padding: 6px 2px; border-bottom: 0.5px solid var(--c-stroke, rgba(255,255,255,.06)); font-size: 12px; color: var(--c-l2, #a8a9af); }
+.${NS}-c-rule:last-child { border-bottom: 0; }
+.${NS}-c-rule > span:first-child { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.${NS}-c-seg { height: 22px; padding: 0 7px; border-radius: 6px; border: 0.5px solid var(--c-stroke, rgba(255,255,255,.10)); background: transparent; color: var(--c-l3, #76777e); font-size: 11px; cursor: pointer; font-family: inherit; }
+.${NS}-c-seg.on { background: color-mix(in srgb, var(--c-brand, #e07856) 18%, transparent); border-color: color-mix(in srgb, var(--c-brand, #e07856) 40%, transparent); color: var(--c-l1, #ededf0); }
+
+/* v0.4.0 · A1 模板配方 */
+.${NS}-c-recipes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 16px; }
+@media (max-width: 720px) { .${NS}-c-recipes { grid-template-columns: 1fr; } }
+.${NS}-c-recipe { display: flex; flex-direction: column; gap: 4px; padding: 14px 15px; text-align: left; border-radius: 10px; border: 1px solid var(--c-stroke, rgba(255,255,255,.08)); background: var(--c-layer1, rgba(255,255,255,.02)); color: var(--c-l1, #ededf0); cursor: pointer; font-family: inherit; transition: border-color .15s ease, background .15s ease, transform .15s ease; min-width: 0; }
+.${NS}-c-recipe:hover { border-color: color-mix(in srgb, var(--c-brand, #e07856) 40%, var(--c-stroke, rgba(255,255,255,.08))); background: var(--c-hover, rgba(255,255,255,.04)); transform: translateY(-1px); }
+.${NS}-c-recipe:focus-visible { outline: 2px solid color-mix(in srgb, var(--c-brand, #e07856) 70%, transparent); outline-offset: 2px; }
+.${NS}-c-recipe-icon { font-size: 20px; line-height: 26px; }
+.${NS}-c-recipe-name { font-size: 14px; line-height: 21px; font-weight: 600; }
+.${NS}-c-recipe-desc { font-size: 12px; line-height: 19px; color: var(--c-l2, #a8a9af); }
+.${NS}-c-recipe-go { margin-top: 4px; font-size: 11px; color: var(--c-brand, #e07856); }
+
+.${NS}-c-botcard-goal { display: flex; gap: 6px; font-size: 12px; line-height: 19px; color: var(--c-l3, #76777e); min-height: 19px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.${NS}-c-botcard-goal-k { color: var(--c-l2, #a8a9af); flex: none; }
 `;
   document.head.appendChild(el);
 }
@@ -1562,14 +1639,16 @@ window.__ModuleLoader__.load({
          *   · createBot —— 建 Bot（名字 + 职责 + 可选目标）
          */
         function FormPanel({ form, onClose, onSubmit, busy }) {
-          const [name, setName] = React.useState('');
-          const [role, setRole] = React.useState('');
-          const [goal, setGoal] = React.useState('');
+          // v0.4.0 A1：模板配方可以预填；用户仍可改任何字段。
+          const prefill = form.prefill ?? {};
+          const [name, setName] = React.useState(prefill.name ?? '');
+          const [role, setRole] = React.useState(prefill.role ?? '');
+          const [goal, setGoal] = React.useState(prefill.goal ?? '');
           const [note, setNote] = React.useState('');
           const [desc, setDesc] = React.useState('');
-          const [type, setType] = React.useState('one-shot');
+          const [type, setType] = React.useState(prefill.goalType ?? 'one-shot');
           // ⭐ 执行节奏：这一栏决定「持续任务」会不会真的自动跑
-          const [cadence, setCadence] = React.useState('');
+          const [cadence, setCadence] = React.useState(prefill.cadence ?? '');
           const [customTime, setCustomTime] = React.useState('09:00');
           // 模型编辑用
           const [provider, setProvider] = React.useState(form.provider ?? '');
@@ -1606,7 +1685,10 @@ window.__ModuleLoader__.load({
 
           /** 把选择器状态收敛成最终的 cron */
           const resolvedCadence = () => {
-            if (!cadence) return undefined;
+            // 周期节奏只属于常驻守护；一次性目标无论表单里残留什么都只手动。
+            if (type !== 'standing') return undefined;
+            // 显式空字符串用于覆盖从描述自动识别（用户选择不自动跑）。
+            if (!cadence) return '';
             if (cadence === 'custom') return timeToCron(customTime);
             return cadence;
           };
@@ -1857,7 +1939,11 @@ window.__ModuleLoader__.load({
                         h('input', {
                           type: 'radio',
                           checked: type === v,
-                          onChange: () => setType(v),
+                          onChange: () => {
+                            setType(v);
+                            if (v === 'one-shot') setCadence('');
+                            else if (!cadence || cadence === 'none') setCadence('0 9 * * *');
+                          },
                           style: { margin: 0, cursor: 'pointer' },
                         }),
                         label,
@@ -1871,7 +1957,8 @@ window.__ModuleLoader__.load({
                   // 猜不中就静默变成"没有节奏"——用户以为设好了，
                   // 面板却一直警告它会自己停。这种"猜"不该由用户承担。
                   // 现在直接给常用选项 + 精确时间，所见即所得。
-                  h(
+                  type === 'standing'
+                    ? h(
                     'div',
                     { style: { marginTop: 8 } },
                     h(
@@ -1946,7 +2033,13 @@ window.__ModuleLoader__.load({
                         ? 'Bot 会按这个节奏自己醒来干活，不用你守着'
                         : '⚠️ 不选的话它不会自己跑 —— 只有你点「执行」才动一次',
                     ),
-                  ),
+                  )
+                    : h(
+                        'div',
+                        { style: { marginTop: 8, fontSize: 11, lineHeight: '18px', color: LABEL_3, padding: '8px 10px', border: `1px solid ${BORDER_L2}`, borderRadius: R_SM } },
+                        h('b', { style: { color: LABEL_2 } }, '一次性目标 · 仅手动执行，不设周期。'),
+                        ' 做到完成就等你确认归档；需要定时自动跑，请选择「常驻守护」。',
+                      ),
                 )
               : null,
 
@@ -2180,6 +2273,11 @@ window.__ModuleLoader__.load({
 
 
         /** 单轮运行详情弹窗 */
+        // ============================================================
+        // v0.4.0 · 运行详情（v040-fusion 融合布局）
+        //   顶部状态行 + 4 个统计块 + 产出 + 可展开工具步骤 + 目标评估。
+        //   任何入口（运行历史 / 简报 / 详情页最近运行）共用同一弹窗。
+        // ============================================================
         function RunDetailModal({ run, onClose }) {
           const u = run.usage ?? {};
           const tokenRows = [
@@ -2190,31 +2288,136 @@ window.__ModuleLoader__.load({
             ['思考', u.reasoningTokens],
           ];
           const totalTokens = tokenRows.reduce((s, [, v]) => s + (Number(v) || 0), 0);
+          const nfmt = (n) => String(Number(n) || 0).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
           const costLabel = fmtCost(u);
-          const costTone =
-            u.costKind === 'free' ? OK : u.costKind === 'unknown' ? WARN : LABEL_1;
+          const costTone = u.costKind === 'free' ? OK : u.costKind === 'unknown' ? WARN : LABEL_1;
           const fmtTime = (iso) => (iso ? new Date(iso).toLocaleString('zh-CN', { hour12: false }) : '—');
-          // ⭐ 0.3.8 修正：不同入口的 run 数据形态不同
-          //   · /runs/list 的 run 有 outputPreview / botName
-          //   · /bot 的 run 是原始记录，两者都没有
-          //   统一在这里派生，弹窗不再依赖调用方补字段。
           const stepList = Array.isArray(run.steps) ? run.steps : [];
-          const stepCount = stepList.length;
-          // ⭐ v0.3.12：按「最后一个有输出的 llm 步骤」倒序找，字符串即取（含空串）。
-          //   旧写法要求 result.output 为真值，空串会被跳过；且 aggregate 接口
-          //   此前根本不回传 result，导致从设置页打开每条记录输出恒为空。
+          const toolStepCount = stepList.filter((s) => s.kind === 'tool').length || (run.toolSteps?.length ?? 0);
+          const durMs = (() => {
+            const a = Date.parse(run.startedAt);
+            const b = Date.parse(run.endedAt);
+            if (Number.isFinite(a) && Number.isFinite(b) && b >= a) return b - a;
+            return stepList.reduce((s, x) => s + (Number(x.durationMs) || 0), 0);
+          })();
+          const durText = durMs >= 1000 ? (durMs / 1000).toFixed(1) + ' 秒' : durMs + ' ms';
           const llmOutput = (() => {
             if (typeof run.outputPreview === 'string' && run.outputPreview) return run.outputPreview;
             for (let i = stepList.length - 1; i >= 0; i--) {
               const s = stepList[i];
-              if (s?.kind === 'llm' && typeof s.result?.output === 'string') {
-                return s.result.output;
-              }
+              if (s?.kind === 'llm' && typeof s.result?.output === 'string') return s.result.output;
             }
             return '';
           })();
           const assessment = run.goalAssessment;
           const title = '运行详情 · ' + (run.botName ?? '本轮');
+          const statusTone = run.status === 'success' ? 'ok' : run.status === 'failed' ? 'err' : run.status === 'budget_exceeded' ? 'err' : 'warn';
+
+          const exportMd = () => {
+            const lines = [
+              '# ' + title,
+              '',
+              '- 运行 ID：' + run.id,
+              '- 时间：' + fmtTime(run.startedAt) + ' → ' + fmtTime(run.endedAt) + '（' + durText + '）',
+              '- 状态：' + statusText(run.status) + (run.dryRun ? '（演习）' : '（真实执行）'),
+              '- 触发：' + cTriggerText(run.trigger),
+              '- 花费：' + costLabel + (u.costKind === 'unknown' ? '（限额不生效）' : ''),
+              '- token：输入 ' + nfmt(u.inputTokens) + ' · 输出 ' + nfmt(u.outputTokens) + ' · 合计 ' + nfmt(totalTokens),
+              run.snapshotId ? '- 执行前快照：' + run.snapshotId : null,
+              '',
+              '## 运行输出',
+              '',
+              llmOutput || '（无文本输出）',
+              '',
+              '## 工具调用',
+              '',
+              ...((run.toolSteps ?? []).map((t) => '- ' + t.name + '（' + (t.durationMs ?? 0) + 'ms）' + (t.blocked ? ' [被拦截]' : '') + (t.error ? ' ' + (t.error.message ?? '') : ''))),
+              '',
+              '## 目标评估',
+              '',
+              assessment ? (assessment.note || '—') + (assessment.nextStep ? '\n下一步：' + assessment.nextStep : '') : '（无）',
+              '',
+              '## 演习预览',
+              '',
+              ...((run.dryRunPreviews ?? []).length
+                ? (run.dryRunPreviews ?? []).map((pv) => '- ' + pv.tool + '（' + pv.effect + '）' + (pv.target ? ' ' + pv.target : '') + (pv.note ? '\n  ' + pv.note : ''))
+                : ['（无）']),
+            ].filter((x) => x !== null);
+            const blob = new Blob([lines.join('\n')], { type: 'text/markdown;charset=utf-8' });
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = 'run-' + run.id + '.md';
+            document.body.appendChild(a); a.click();
+            setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 800);
+          };
+
+          const stat = (k, v, sub) => h(
+            'div',
+            { style: { minWidth: 0, padding: '9px 11px', border: `1px solid ${BORDER_L1}`, borderRadius: R_SM, background: BG_L2 || BG_L3 } },
+            h('div', { style: { fontSize: 10, color: LABEL_3 } }, k),
+            h('div', { style: { fontSize: 15, fontWeight: 600, color: LABEL_1, lineHeight: 1.4, overflowWrap: 'anywhere' } }, v),
+            sub ? h('div', { style: { fontSize: 10, color: LABEL_3 } }, sub) : null,
+          );
+
+          const toolRow = (t, i) => {
+            const cua = t.name === 'cua' || t.name === 'cua_run_code';
+            // P1：原始 /bot run 的工具 result 是 string，aggregate 给的是 resultPreview；
+            // 两种入口都能展开看到 args 与结果，不再只显示「没有记录额外错误」。
+            let rawResult = '';
+            if (!cua) {
+              if (typeof t.resultPreview === 'string') rawResult = t.resultPreview;
+              else if (typeof t.result === 'string') rawResult = t.result;
+              else if (typeof t.result?.output === 'string') rawResult = t.result.output;
+              else if (t.result !== undefined) { try { rawResult = JSON.stringify(t.result, null, 2); } catch { rawResult = String(t.result); } }
+            }
+            const resultLen = typeof t.resultLength === 'number' ? t.resultLength : rawResult.length;
+            const resultClip = rawResult.length > 4000 ? rawResult.slice(0, 4000) : rawResult;
+            let argsText = '';
+            if (!cua && t.args !== undefined) { try { argsText = JSON.stringify(t.args, null, 2); } catch { argsText = String(t.args); } }
+            if (argsText === '{}') argsText = '';
+            const hasDetail = !!(t.blocked?.reason || t.error || cua || resultClip || argsText);
+            return h(
+              'details',
+              { key: i, style: { marginTop: 6, border: `1px solid ${BORDER_L1}`, borderRadius: R_SM, background: BG_L3 } },
+              h(
+                'summary',
+                { style: { display: 'flex', alignItems: 'center', gap: 8, padding: '6px 8px', cursor: 'pointer', listStyle: 'none', fontSize: 11, color: LABEL_1 } },
+                h('span', { style: { color: LABEL_3, flexShrink: 0, width: 56 } }, nfmt(t.durationMs) + 'ms'),
+                h('span', { style: { fontFamily: 'ui-monospace, monospace' } }, t.name),
+                t.blocked ? h(Badge, { tone: 'warn' }, '策略/演习拦截') : null,
+                t.error ? h(Badge, { tone: 'err' }, t.error.code || '错误') : null,
+                cua ? h(Badge, { tone: 'warn' }, '外部操作 · 不可回滚') : null,
+                h('span', { style: { marginLeft: 'auto', color: LABEL_3 } }, '详情'),
+              ),
+              h(
+                'div',
+                { style: { padding: '6px 10px 8px', borderTop: `1px solid ${BORDER_L1}` } },
+                t.blocked?.reason ? h('div', { style: { fontSize: 11, color: WARN, whiteSpace: 'pre-wrap', lineHeight: 1.6 } }, t.blocked.reason) : null,
+                t.error ? h('div', { style: { fontSize: 11, color: ERR, whiteSpace: 'pre-wrap', lineHeight: 1.6 } }, (t.error.code ? t.error.code + ': ' : '') + (t.error.message ?? '')) : null,
+                cua ? h('div', { style: { fontSize: 11, color: WARN, lineHeight: 1.7, marginTop: 2 } }, '电脑操作在 Bot 工作区之外；工作区快照不能回滚它。审计只保留脱敏的方法 / 应用 / 结果码。') : null,
+                argsText ? h('div', { style: { marginTop: 6 } },
+                  h('div', { style: { fontSize: 10, color: LABEL_3, marginBottom: 3 } }, '调用参数'),
+                  h('pre', { style: { margin: 0, padding: 8, borderRadius: R_SM, background: BG_L2 || BG_L3, border: `1px solid ${BORDER_L1}`, color: LABEL_2, fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace', fontSize: 11, lineHeight: 1.65, whiteSpace: 'pre-wrap', wordBreak: 'break-word', maxHeight: 160, overflow: 'auto' } }, argsText),
+                ) : null,
+                resultClip ? h('div', { style: { marginTop: 6 } },
+                  h('div', { style: { fontSize: 10, color: LABEL_3, marginBottom: 3 } }, '结果预览 · ' + nfmt(resultLen) + ' 字' + (resultLen > resultClip.length ? '（已截断，最多展示 4000 字）' : '')),
+                  h('pre', { style: { margin: 0, padding: 8, borderRadius: R_SM, background: BG_L2 || BG_L3, border: `1px solid ${BORDER_L1}`, color: LABEL_2, fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace', fontSize: 11, lineHeight: 1.65, whiteSpace: 'pre-wrap', wordBreak: 'break-word', maxHeight: 200, overflow: 'auto' } }, resultClip + (resultLen > resultClip.length ? '\n…（已截断）' : '')),
+                ) : null,
+                !hasDetail ? h('div', { style: { fontSize: 11, color: LABEL_3 } }, '本轮没有记录参数或结果预览。') : null,
+              ),
+            );
+          };
+
+          const section = (titleText, sub, body) => h(
+            'div',
+            { style: { marginTop: 14, paddingTop: 12, borderTop: `1px solid ${BORDER_L1}` } },
+            h('div', { style: { display: 'flex', alignItems: 'baseline', gap: 8, marginBottom: 6 } },
+              h('div', { style: { fontSize: 12, fontWeight: 600, color: LABEL_2 } }, titleText),
+              sub ? h('div', { style: { fontSize: 10, color: LABEL_3 } }, sub) : null,
+            ),
+            body,
+          );
+
           return h(
             'div',
             {
@@ -2223,217 +2426,127 @@ window.__ModuleLoader__.load({
                 position: 'fixed', inset: 0, zIndex: 10000,
                 background: 'rgba(0,0,0,.45)',
                 display: 'flex', alignItems: 'center', justifyContent: 'center',
-                fontFamily: FONT,
+                fontFamily: FONT, padding: 24, boxSizing: 'border-box',
               },
             },
             h(
               'div',
               {
                 onClick: (e) => e.stopPropagation(),
+                role: 'dialog',
+                'aria-modal': 'true',
                 style: {
-                  width: 520, maxHeight: '80vh', overflow: 'auto',
-                  background: BG_L3, borderRadius: R_LG, boxShadow: SHADOW,
-                  padding: 16,
+                  width: 'min(900px, 100%)', maxHeight: '88vh', display: 'flex', flexDirection: 'column',
+                  background: BG_L3, borderRadius: R_LG, boxShadow: SHADOW, overflow: 'hidden',
                 },
               },
-              // ---- 头部 ----
+              // 头部
               h(
                 'div',
-                { style: { display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 } },
-                h('div', { style: { fontSize: 14, fontWeight: 600, color: LABEL_1, flex: 1 } }, title),
+                { style: { display: 'flex', alignItems: 'center', gap: 8, padding: '12px 16px', borderBottom: `1px solid ${BORDER_L1}`, flex: 'none' } },
+                h('div', { style: { fontSize: 14, fontWeight: 600, color: LABEL_1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, title),
+                h('span', { style: { fontSize: 11, color: LABEL_3, fontFamily: 'ui-monospace, monospace' } }, '#' + run.id),
                 h(Badge, { tone: run.dryRun ? 'brand' : 'neutral' }, run.dryRun ? '演习' : '真实执行'),
-                h(
-                  'button',
-                  { onClick: onClose, type: 'button', style: { border: 'none', background: 'transparent', cursor: 'pointer', color: LABEL_2, fontSize: 14 } },
-                  '✕',
-                ),
+                h('button', {
+                  onClick: onClose, type: 'button',
+                  style: { marginLeft: 'auto', border: 'none', background: 'transparent', cursor: 'pointer', color: LABEL_2, fontSize: 14 },
+                  'aria-label': '关闭',
+                }, '✕'),
               ),
-              // ---- 概要 ----
+              // 滚动体
               h(
                 'div',
-                { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 12 } },
-                ...[
-                  ['状态', run.status],
-                  ['触发方式', run.trigger],
-                  ['开始', fmtTime(run.startedAt)],
-                  ['结束', fmtTime(run.endedAt)],
-                  ['步骤数', String(stepCount)],
-                  ['运行 ID', run.id],
-                ].map(([k, v]) =>
-                  h(
-                    'div',
-                    { key: k, style: { padding: '6px 8px', background: BG_L2 || BG_L3, borderRadius: R_SM } },
-                    h('div', { style: { fontSize: 10, color: LABEL_3 } }, k),
-                    h('div', { style: { fontSize: 12, color: LABEL_1, wordBreak: 'break-all' } }, v),
-                  ),
-                ),
-              ),
-              // ---- 费用（透明化核心块） ----
-              h(
-                'div',
-                { style: { padding: 10, borderRadius: R_MD, border: `1px solid ${BORDER_L1}`, marginBottom: 12 } },
-                h('div', { style: { fontSize: 11, fontWeight: 600, color: LABEL_2, marginBottom: 6 } }, '费用与渠道'),
+                { style: { padding: '14px 16px', overflowY: 'auto', flex: '1 1 auto', minHeight: 0 } },
                 h(
                   'div',
-                  { style: { display: 'flex', alignItems: 'baseline', gap: 8, marginBottom: 6 } },
-                  h('div', { style: { fontSize: 20, fontWeight: 600, color: costTone } }, costLabel),
-                  h(
-                    'span',
-                    { style: { fontSize: 11, color: u.costKind === 'free' ? OK : u.costKind === 'unknown' ? WARN : LABEL_3 } },
-                    u.costKind === 'free'
-                      ? '免费渠道（订阅内/免费模型，未产生 API 计费）'
-                      : u.costKind === 'unknown'
-                        ? '渠道无价目数据，无法计费'
-                        : '付费渠道（按 token 计价）',
-                  ),
+                  { style: { display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' } },
+                  h(Badge, { tone: statusTone }, statusText(run.status)),
+                  h('span', { style: { fontSize: 12, color: LABEL_2 } }, cWhen(run.startedAt) + ' · ' + cTriggerText(run.trigger)),
+                  h('span', { style: { marginLeft: 'auto', fontSize: 12, color: LABEL_3 } }, stepList.length + ' 步 · ' + toolStepCount + ' 次工具调用'),
                 ),
-                u.costNote ? h('div', { style: { fontSize: 10, color: LABEL_3, marginBottom: 4 } }, u.costNote) : null,
                 h(
                   'div',
-                  { style: { display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 4 } },
-                  ...tokenRows.map(([k, v]) =>
-                    h(
-                      'div',
-                      { key: k, style: { textAlign: 'center', padding: '4px 2px', background: BG_L3, borderRadius: R_XS } },
-                      h('div', { style: { fontSize: 10, color: LABEL_3 } }, k),
-                      h('div', { style: { fontSize: 12, color: LABEL_1 } }, String(Number(v) || 0)),
-                    ),
-                  ),
+                  { style: { display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0,1fr))', gap: 8, marginTop: 10 } },
+                  stat('耗时', durText),
+                  stat('花费', costLabel, u.costKind === 'unknown' ? '费用未知 · 限额不生效' : u.costKind === 'free' ? '免费渠道' : '按 token 计价'),
+                  stat('输入 / 输出', nfmt(u.inputTokens) + ' / ' + nfmt(u.outputTokens)),
+                  stat('token 总量', nfmt(totalTokens), '含缓存与思考'),
                 ),
-                h('div', { style: { fontSize: 10, color: LABEL_3, marginTop: 6 } }, `合计 ${totalTokens} tokens（含缓存与思考）`),
-              ),
-              // ---- 模型兜底说明 ----
-              run.modelFallback
-                ? h(
-                    'div',
-                    { style: { fontSize: 11, color: WARN, padding: '6px 8px', borderRadius: R_SM, background: BG_L3, marginBottom: 12 } },
-                    `⚠ ${run.modelFallback}`,
-                  )
-                : null,
-              // ---- 错误 ----
-              run.error
-                ? h(
-                    'div',
-                    { style: { fontSize: 11, color: ERR, padding: '6px 8px', borderRadius: R_SM, background: BG_L3, marginBottom: 12 } },
-                    `${run.error.code}: ${run.error.message}`,
-                  )
-                : null,
-              // ---- 工具调用 ----
-              run.toolSteps?.length
-                ? h(
-                    'div',
-                    { style: { marginBottom: 12 } },
-                    h('div', { style: { fontSize: 11, fontWeight: 600, color: LABEL_2, marginBottom: 4 } }, `工具调用（${run.toolSteps.length} 次）`),
-                    ...run.toolSteps.map((t, i) =>
-                      h(
-                        'div',
-                        { key: i, style: { display: 'flex', gap: 8, fontSize: 11, padding: '3px 0', color: LABEL_1 } },
-                        h('span', { style: { color: LABEL_3, width: 60, flexShrink: 0 } }, `${t.durationMs ?? 0}ms`),
-                        h('span', { style: { fontFamily: 'monospace' } }, t.name),
-                        t.blocked ? h(Badge, { tone: 'warn' }, '拦截') : null,
-                        t.error ? h('span', { style: { color: ERR, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, t.error.message ?? '') : null,
+                run.snapshotId ? h('div', { style: { fontSize: 11, color: LABEL_3, marginTop: 8 } }, '执行前快照：' + run.snapshotId) : null,
+                run.modelFallback ? h('div', { style: { fontSize: 11, color: WARN, padding: '6px 8px', borderRadius: R_SM, background: BG_L3, marginTop: 8 } }, '⚠ ' + run.modelFallback) : null,
+                run.error ? h('div', { style: { fontSize: 11, color: ERR, padding: '6px 8px', borderRadius: R_SM, background: BG_L3, marginTop: 8 } }, run.error.code + ': ' + run.error.message) : null,
+
+                // A2 演习预览
+                (() => {
+                  const previews = Array.isArray(run.dryRunPreviews) ? run.dryRunPreviews : [];
+                  if (!previews.length) return null;
+                  return section('演习预览', previews.length + ' 项被拦截的副作用', h('div', null,
+                    ...previews.slice(0, 10).map((pv, i) => h('div', { key: i, style: { marginTop: i ? 8 : 0 } },
+                      h('div', { style: { display: 'flex', gap: 8, alignItems: 'baseline', fontSize: 11, color: LABEL_1, flexWrap: 'wrap' } },
+                        h('span', { style: { fontFamily: 'ui-monospace, monospace' } }, pv.tool),
+                        h(Badge, { tone: pv.effect === 'external' ? 'warn' : 'neutral' }, pv.effect === 'external' ? '外部副作用' : pv.effect === 'local' ? '本地写' : '只读'),
+                        pv.target ? h('span', { style: { fontSize: 10, color: LABEL_3, wordBreak: 'break-all' } }, pv.target) : null,
                       ),
-                    ),
-                  )
-                : null,
-              // ---- 运行输出（全文可滚动；markdown 以等宽渲染；文件产物给路径提示） ----
-              (() => {
-                const out = llmOutput;
-                const chars = out.length;
-                // 文件产物识别：输出中引用的本地文件路径（Windows 盘符 / ~/.dsh 常见落点）
-                const FILE_EXT_RE = new RegExp("\\.(md|txt|json|ya?ml|log|csv|html?|tgz|zip|png|jpe?g)$", "i");
-                const FILE_PATH_RE = new RegExp("([A-Za-z]:\\\\[^\\s\"]+\\.[a-z0-9]{2,4})|(~\\/\\.dsh\\/[^\\s\"]+\\.[a-z0-9]{2,4})", "gi");
-                const pathMatches = [];
-                for (const p of out.match(FILE_PATH_RE) || []) {
-                  if (FILE_EXT_RE.test(p) && !pathMatches.includes(p)) pathMatches.push(p);
-                }
-                const truncated = out.includes('[已截断') || chars >= 50_000;
-                return h(
-                  'div',
-                  null,
-                  h(
-                    'div',
-                    { style: { display: 'flex', alignItems: 'baseline', gap: 8, marginBottom: 4 } },
-                    h('div', { style: { fontSize: 11, fontWeight: 600, color: LABEL_2 } }, '运行输出'),
-                    h(
-                      'div',
-                      { style: { fontSize: 10, color: LABEL_3, flex: 1 } },
-                      chars ? `${chars.toLocaleString()} 字${truncated ? '（超长已截断，完整全文见 runs 归档 JSON）' : ''}` : '',
-                    ),
-                    chars
-                      ? h(
-                          'button',
-                          {
-                            type: 'button',
-                            onClick: () => {
-                              try { navigator.clipboard.writeText(out); } catch {}
-                            },
-                            style: {
-                              border: 'none', background: 'transparent', cursor: 'pointer',
-                              fontSize: 10, color: BRAND, textDecoration: 'underline',
-                            },
-                          },
-                          '复制全文',
-                        )
-                      : null,
-                  ),
-                  // 文件产物提示：报告落盘/导出的路径让用户找得到
-                  pathMatches.length
-                    ? h(
-                        'div',
-                        {
-                          style: {
-                            fontSize: 10, color: BRAND, padding: '5px 8px', marginBottom: 4,
-                            borderRadius: R_SM, background: BG_L3, lineHeight: 1.7,
-                          },
+                      pv.diff ? h('pre', {
+                        style: { margin: '6px 0 0', padding: 8, borderRadius: R_SM, background: BG_L3, fontSize: 11, lineHeight: 1.65, maxHeight: 180, overflow: 'auto', whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' },
+                      }, ...pv.diff.split('\n').map((line, li) => h('div', {
+                        key: li,
+                        style: {
+                          color: line.startsWith('+') ? OK : line.startsWith('-') ? ERR : LABEL_1,
+                          background: line.startsWith('+') ? 'color-mix(in srgb, ' + OK + ' 10%, transparent)' : line.startsWith('-') ? 'color-mix(in srgb, ' + ERR + ' 10%, transparent)' : 'transparent',
                         },
-                        '📎 本轮提到的文件产物：',
-                        ...pathMatches.slice(0, 5).map((p, i) =>
-                          h(
-                            'div',
-                            { key: i, style: { fontFamily: 'ui-monospace, monospace', wordBreak: 'break-all' } },
-                            p,
-                          ),
-                        ),
-                      )
-                    : null,
-                  h(
-                    'div',
-                    {
-                      style: {
-                        fontSize: 11, color: LABEL_1, padding: 8, borderRadius: R_SM,
-                        background: BG_L3, whiteSpace: 'pre-wrap', wordBreak: 'break-word',
-                        fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
-                        maxHeight: 260, overflow: 'auto', lineHeight: 1.6,
-                      },
-                    },
-                    out || '（无文本输出——若本轮产出为文件，见上方路径提示或运行归档）',
+                      }, line || ' '))) : null,
+                      pv.note ? h('div', { style: { fontSize: 10, color: WARN, marginTop: 4, lineHeight: 1.6 } }, pv.note) : null,
+                      pv.truncated ? h('div', { style: { fontSize: 10, color: LABEL_3, marginTop: 2 } }, '已截断（最多 2000 字符）') : null,
+                    )),
+                      h('div', { style: { fontSize: 10, color: LABEL_3, marginTop: 6 } }, '演习没有执行这些工具；真实执行前仍会按既有策略与确认闸门。'),
+                  ));
+                })(),
+
+                // 产出
+                section('本轮产出', (llmOutput.length ? llmOutput.length.toLocaleString() + ' 字' : '无文本'), h('div', null,
+                  h('div', { style: { display: 'flex', gap: 8, marginBottom: 4 } },
+                    h('button', {
+                      type: 'button', onClick: () => { try { navigator.clipboard.writeText(llmOutput); } catch {} },
+                      style: { border: 'none', background: 'transparent', cursor: 'pointer', fontSize: 10, color: BRAND, textDecoration: 'underline', padding: 0 },
+                    }, '复制全文'),
                   ),
-                );
-              })(),
-              // ---- 目标评估（0.3.8：这轮对目标产生了什么影响） ----
-              assessment
-                ? h(
-                    'div',
-                    { style: { padding: 10, borderRadius: R_MD, border: `1px solid ${BORDER_L1}`, marginTop: 12 } },
-                    h('div', { style: { fontSize: 11, fontWeight: 600, color: LABEL_2, marginBottom: 6 } }, '目标评估'),
-                    h(
-                      'div',
-                      { style: { fontSize: 12, lineHeight: 1.7, color: LABEL_1, whiteSpace: 'pre-wrap' } },
-                      assessment.note || '（本轮没有留下评估说明）',
-                    ),
-                    assessment.nextStep
-                      ? h(
-                          'div',
-                          { style: { fontSize: 11, lineHeight: 1.7, color: LABEL_3, marginTop: 6 } },
-                          '下一步：' + assessment.nextStep,
-                        )
-                      : null,
-                    assessment.needsHuman
-                      ? h('div', { style: { fontSize: 11, color: WARN, marginTop: 6 } }, '⭐ 这轮认为需要你介入')
-                      : null,
-                  )
-                : null,
+                  h('pre', {
+                    style: { margin: 0, fontSize: 11, color: LABEL_1, padding: 8, borderRadius: R_SM, background: BG_L3, whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace', maxHeight: 260, overflow: 'auto', lineHeight: 1.6 },
+                  }, llmOutput || '（无文本输出——若本轮产出为文件，见运行归档或工具详情）'),
+                )),
+
+                // 工具调用
+                section('工具调用', toolStepCount + ' 次', h('div', null,
+                  (run.toolSteps?.length
+                    ? run.toolSteps.map(toolRow)
+                    : (stepList.filter((s) => s.kind === 'tool').length
+                      ? stepList.filter((s) => s.kind === 'tool').map(toolRow)
+                      : h('div', { style: { fontSize: 11, color: LABEL_3 } }, '本轮没有工具调用。'))),
+                )),
+
+                // 目标评估
+                section('目标评估', '对当前目标的影响', h('div', null,
+                  h('div', { style: { fontSize: 12, lineHeight: 1.7, color: LABEL_1, whiteSpace: 'pre-wrap' } }, assessment?.note || '（本轮没有留下评估说明）'),
+                  assessment?.nextStep ? h('div', { style: { fontSize: 11, lineHeight: 1.7, color: LABEL_3, marginTop: 6 } }, '下一步：' + assessment.nextStep) : null,
+                  assessment?.needsHuman ? h('div', { style: { fontSize: 11, color: WARN, marginTop: 6 } }, '⭐ 这轮认为需要你介入（提醒类不阻塞巡检）') : null,
+                )),
+              ),
+              // 底部
+              h(
+                'div',
+                { style: { display: 'flex', alignItems: 'center', gap: 8, padding: '10px 16px', borderTop: `1px solid ${BORDER_L1}`, flex: 'none', background: BG_L2 || BG_L3 } },
+                h('button', {
+                  type: 'button', onClick: exportMd,
+                  style: { display: 'inline-flex', alignItems: 'center', gap: 6, height: 28, padding: '0 10px', borderRadius: R_SM, border: `1px solid ${BORDER_L2}`, background: 'transparent', color: LABEL_1, cursor: 'pointer', fontSize: 12, fontFamily: FONT },
+                }, '导出这条 .md'),
+                h('span', { style: { fontSize: 10, color: LABEL_3 } }, '含全文输出、工具调用、演习预览与目标评估'),
+                h('span', { style: { flex: 1 } }),
+                h('button', {
+                  type: 'button', onClick: onClose,
+                  style: { height: 28, padding: '0 12px', borderRadius: R_SM, border: 'none', background: BRAND, color: LABEL_FG, cursor: 'pointer', fontSize: 12, fontWeight: 500, fontFamily: FONT },
+                }, '关闭'),
+              ),
             ),
           );
         }
@@ -2940,7 +3053,7 @@ window.__ModuleLoader__.load({
           try {
             const r = await fetch('/_dsh-bot' + path, {
               method: 'POST',
-              headers: { 'content-type': 'application/json' },
+              headers: { 'content-type': 'application/json', 'x-dsh-bot': '1' },
               body: JSON.stringify(body ?? {}),
             });
             return await r.json();
@@ -2990,6 +3103,7 @@ window.__ModuleLoader__.load({
         const cBotBadge = (b) => {
           if (b?.blocked) return { dot: 'err', tone: 'err', text: '卡住了' };
           if (b?.pendingConfirmCount > 0) return { dot: 'warn', tone: 'warn', text: '待确认' };
+          if (b?.awaitingReviewCount > 0) return { dot: 'warn', tone: 'warn', text: '待你查看' };
           if (b?.lastRunStatus === 'failed' || b?.lastRunStatus === 'budget_exceeded')
             return { dot: 'err', tone: 'err', text: statusText(b.lastRunStatus) };
           if (b?.lastRunStatus === 'success') return { dot: 'ok', tone: 'ok', text: '正常' };
@@ -3073,6 +3187,9 @@ window.__ModuleLoader__.load({
               goal: extra?.goal,
               goalType: extra?.goalType,
               cadence: extra?.cadence,
+              ...(extra?.model ? { model: extra.model } : {}),
+              ...(extra?.budget ? { budget: extra.budget } : {}),
+              ...(Array.isArray(extra?.allowedTools) && extra.allowedTools.length ? { allowedTools: extra.allowedTools } : {}),
             });
             if (j?.ok) return { notice: '已创建「' + extra?.name + '」', value: j.value };
           } else if (kind === 'botModel') {
@@ -3338,6 +3455,25 @@ window.__ModuleLoader__.load({
               ],
             );
           }
+          // ⭐ v0.4.0 B4：提醒类「需要你看一下」不阻塞巡检。
+          //   与 blocked 分开呈现：黄色提示 + 已查看，巡检继续。
+          if (goal?.status === 'awaiting_review') {
+            return box(
+              'warn',
+              '有 1 条待你查看 · 巡检没有停',
+              goal.progress || '这条提醒需要你看一眼，但不影响下一轮自动执行',
+              [
+                h(CBtn, {
+                  key: 'v',
+                  size: 'sm',
+                  kind: 'primary',
+                  disabled: busy,
+                  onClick: () => onForm({ kind: 'unblock', botId: bot.id, botName: bot.name }),
+                }, '已查看，继续巡检'),
+              ],
+            );
+          }
+
           if (goal?.status === 'blocked') {
             return box(
               'err',
@@ -3410,12 +3546,13 @@ window.__ModuleLoader__.load({
               null,
             );
           }
+          const standing = goal.type === 'standing';
           return box(
             'ok',
             last ? '一切都好：上一轮' + statusText(last.status) + '，用了 ' + fmtCost(last.usage) : '还没有运行过',
             last
-              ? '上次 ' + cWhen(last.startedAt) + ' · 周期 ' + cCadenceText(goal.cadence)
-              : '点「执行」跑一次，或者等自动周期',
+              ? '上次 ' + cWhen(last.startedAt) + ' · ' + (standing ? '周期 ' + cCadenceText(goal.cadence) : '一次性 · 仅手动执行')
+              : standing ? '点「执行」跑一次，或者等自动周期' : '一次性目标仅手动执行：点「执行」跑一次',
             null,
           );
         }
@@ -3462,6 +3599,17 @@ window.__ModuleLoader__.load({
             goal.status === 'blocked' ? 'err' :
             goal.status === 'achieved' ? 'ok' :
             goal.status === 'abandoned' ? 'muted' : 'brand';
+          const goalIsStanding = goal.type === 'standing';
+          const lastRun = detail?.runs?.[0];
+          const hasNew = lastRun?.goalAssessment?.hasNewSituation === true;
+          const sinceDays = goal.createdAt && Number.isFinite(Date.parse(goal.createdAt))
+            ? Math.max(0, Math.floor((Date.now() - Date.parse(goal.createdAt)) / 86400000)) : null;
+          const toolNames = Array.isArray(bot?.lastRunToolNames) ? bot.lastRunToolNames : [];
+          const lastToolText = !lastRun ? '—' : toolNames.length
+            ? toolNames.join(' / ') + ' · ' + (bot?.lastRunToolCount ?? 0) + ' 次' : '无工具调用';
+          const allowedTools = Array.isArray(detail?.bot?.capabilities?.allowedTools) ? detail.bot.capabilities.allowedTools : [];
+          const modelLabel = bot?.model ? [bot.model.model, bot.model.reasoningEffort].filter(Boolean).join(' · ') : '—';
+          const softBox = { marginTop: 8, padding: '9px 11px', border: '0.5px solid var(--c-stroke, rgba(255,255,255,.08))', borderRadius: 8, background: 'var(--c-layer1, transparent)' };
           return h(
             CCard,
             null,
@@ -3478,17 +3626,40 @@ window.__ModuleLoader__.load({
                 'div',
                 { style: { display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 } },
                 h(CPill, { tone }, goalStatusText(goal.status)),
-                goal.type === 'standing' ? h(CPill, { tone: 'muted' }, '常驻') : null,
+                h(CPill, { tone: 'muted' }, goalIsStanding ? '常驻守护' : '一次性'),
+                sinceDays != null ? h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-label-tertiary)' } }, '已值守 ' + sinceDays + ' 天') : null,
               ),
               h('div', { className: NS + '-c-goal' }, goal.description),
               goal.progress
-                ? h('div', { style: { marginTop: 8, fontSize: 13, lineHeight: '20px', color: 'var(--dsw-alias-label-secondary)' } }, goal.progress)
+                ? h('div', { style: softBox },
+                    h('div', { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, color: 'var(--dsw-alias-label-tertiary)', marginBottom: 4 } },
+                      h('span', null, '上一轮进展'),
+                      hasNew ? h(CPill, { tone: 'brand' }, '有新情况') : null,
+                      goal.updatedAt ? h('span', { style: { marginLeft: 'auto' } }, cWhen(goal.updatedAt)) : null,
+                    ),
+                    h('div', { style: { fontSize: 13, lineHeight: '21px', color: 'var(--dsw-alias-label-secondary)' } }, goal.progress),
+                  )
+                : null,
+              goal.nextStep
+                ? h('div', { style: { ...softBox, display: 'flex', gap: 8, alignItems: 'flex-start' } },
+                    h('span', { style: { color: 'var(--dsw-alias-brand-primary)', fontSize: 13, lineHeight: '19px' } }, '→'),
+                    h('div', { style: { minWidth: 0 } },
+                      h('div', { style: { fontSize: 11, color: 'var(--dsw-alias-label-tertiary)', marginBottom: 2 } }, '下一步'),
+                      h('div', { style: { fontSize: 12, lineHeight: '20px', color: 'var(--dsw-alias-label-secondary)' } }, goal.nextStep),
+                    ),
+                  )
                 : null,
               h(
                 'div',
                 { className: NS + '-c-chips' },
-                h('span', { className: NS + '-c-chip' }, '执行周期 ', h('b', null, cCadenceText(goal.cadence))),
+                goalIsStanding
+                  ? h('span', { className: NS + '-c-chip' }, '执行周期 ', h('b', null, cCadenceText(goal.cadence)))
+                  : h('span', { className: NS + '-c-chip' }, '执行方式 ', h('b', null, '仅手动执行（一次性）')),
+                goalIsStanding && bot?.goalNextRunAt ? h('span', { className: NS + '-c-chip' }, '下次 ', h('b', null, cWhen(bot.goalNextRunAt))) : null,
                 goal.lastFiredAt ? h('span', { className: NS + '-c-chip' }, '上次自动 ', h('b', null, fmtAgo(goal.lastFiredAt))) : null,
+                h('span', { className: NS + '-c-chip' }, '模型 ', h('b', null, modelLabel)),
+                lastRun ? h('span', { className: NS + '-c-chip' }, '最近使用 ', h('b', null, lastToolText)) : null,
+                h('span', { className: NS + '-c-chip', title: 'allowedTools 未配置：只读/本地写默认可用，外部副作用默认不授权。' }, '工具白名单 ', h('b', null, allowedTools.length ? allowedTools.join(', ') : '未配置')),
               ),
             ),
           );
@@ -3725,12 +3896,43 @@ window.__ModuleLoader__.load({
         }
 
         /** 全量记忆弹窗：搜索 + 事实/偏好筛选（v0.3.11 方案 B） */
-        function MemoryModal({ rows, order, onClose }) {
+        /** 情景记忆行：来自 memory.jsonl，只读；与语义记忆共用时间轴样式 */
+        function episodeRow(ep, query, idx) {
+          const d = new Date(ep?.ts ?? '');
+          const ok = Number.isFinite(d.getTime());
+          const day = ok ? String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0') : '—';
+          const tim = ok ? String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') : '';
+          const kindText = ({ observation: '观察', decision: '决策', outcome: '结果', fact: '事实', preference: '偏好' })[ep?.kind] || '情景';
+          const tags = Array.isArray(ep?.tags) && ep.tags.length ? ep.tags.join(' · ') : '';
+          return h(
+            'div',
+            { key: String(ep?.runId ?? ep?.ts ?? kindText) + '-' + (idx ?? 0), className: NS + '-c-mem' },
+            h('div', { className: NS + '-c-mem-time' },
+              ok
+                ? [h('span', { key: 'd', className: 'd' }, day), ' ', h('span', { key: 't', className: 't' }, tim)]
+                : h('span', { className: 'none' }, '—'),
+            ),
+            h('div', { className: NS + '-c-mem-dot' }),
+            h('div', { className: NS + '-c-mem-main' },
+              h('p', {
+                className: NS + '-c-mem-text open',
+                dangerouslySetInnerHTML: {
+                  __html: '<span style="font-size:10px;color:var(--c-l3);margin-right:6px;">' + kindText + '</span>' + renderMemoryBody(String(ep?.summary ?? ''), query),
+                },
+              }),
+              tags ? h('div', { style: { marginTop: 3, fontSize: 10, color: 'var(--c-l3)' } }, '标签：' + tags) : null,
+            ),
+          );
+        }
+
+        function MemoryModal({ rows, episodes: episodeProp, order, onClose }) {
           const [q, setQ] = React.useState('');
           const [kind, setKind] = React.useState('all');
+          const [layer, setLayer] = React.useState('semantic');
           const [scrolled, setScrolled] = React.useState(false);
           const [atBottom, setAtBottom] = React.useState(false);
           const listRef = React.useRef(null);
+          const episodes = Array.isArray(episodeProp) ? episodeProp : [];
 
           React.useEffect(() => {
             const onKey = (e) => {
@@ -3750,6 +3952,14 @@ window.__ModuleLoader__.load({
             if (kind !== 'all' && r.kind !== kind) return false;
             if (!needle) return true;
             return r.body.toLowerCase().includes(needle) || String(r.day ?? '').includes(needle);
+          });
+          const episodeRows = episodes.slice().sort((a, b) => {
+            const cmp = String(a?.ts ?? '').localeCompare(String(b?.ts ?? ''));
+            return order === 'newest' ? -cmp : cmp;
+          }).filter((ep) => {
+            if (!needle) return true;
+            return [ep.summary, ep.kind, ep.ts, ...(Array.isArray(ep.tags) ? ep.tags : [])]
+              .some((v) => String(v ?? '').toLowerCase().includes(needle));
           });
 
           // 首屏 / 筛选后重新量一次：内容不超过一屏时不该有底部渐隐
@@ -3774,8 +3984,20 @@ window.__ModuleLoader__.load({
                   'div',
                   { className: NS + '-c-mm-head' },
                   h('span', { className: 't' }, '记忆'),
-                  h('span', { className: 'c num' }, '共 ' + rows.length + ' 条'),
+                  h('span', { className: 'c num' }, rows.length + ' 条语义 · ' + episodes.length + ' 条情景'),
                   h('button', { className: NS + '-c-mm-x', onClick: onClose, title: '关闭（Esc）' }, '✕'),
+                ),
+                h(
+                  'div',
+                  { className: NS + '-c-mm-tools', style: { paddingBottom: 4 } },
+                  ...[['semantic', '语义记忆', rows.length], ['episodic', '情景记忆', episodes.length]].map(([k, label, n]) =>
+                    h('button', {
+                      key: k, type: 'button',
+                      className: NS + '-c-mm-chip' + (layer === k ? ' on' : ''),
+                      onClick: () => { setLayer(k); setScrolled(false); },
+                    }, label, h('span', { className: 'n num' }, n)),
+                  ),
+                  h('span', { style: { marginLeft: 'auto', fontSize: 11, color: 'var(--c-l3)' } }, '语义：可编辑 · 情景：只读记录'),
                 ),
                 h(
                   'div',
@@ -3783,10 +4005,10 @@ window.__ModuleLoader__.load({
                   h('input', {
                     className: NS + '-c-mm-search',
                     value: q,
-                    placeholder: '搜索记忆内容（如 npm、403、stars）…',
+                    placeholder: layer === 'semantic' ? '搜索语义记忆内容（如 npm、403、stars）…' : '搜索情景记忆摘要、标签、类型…',
                     onChange: (e) => setQ(e.target.value),
                   }),
-                  ...[
+                  ...(layer === 'semantic' ? [
                     ['all', '全部'],
                     ['fact', '事实'],
                     ['preference', '偏好'],
@@ -3801,7 +4023,7 @@ window.__ModuleLoader__.load({
                       label,
                       h('span', { className: 'n num' }, counts[k]),
                     ),
-                  ),
+                  ) : []),
                 ),
                 h(
                   'div',
@@ -3813,6 +4035,7 @@ window.__ModuleLoader__.load({
                     'div',
                     {
                       className: NS + '-c-mm-list',
+                      key: layer,
                       ref: listRef,
                       onScroll: (e) => {
                         const el = e.currentTarget;
@@ -3820,18 +4043,22 @@ window.__ModuleLoader__.load({
                         setAtBottom(el.scrollTop + el.clientHeight >= el.scrollHeight - 4);
                       },
                     },
-                    list.length === 0
-                      ? h('div', { className: NS + '-c-mm-empty' }, '没有匹配的记忆')
-                      : list.map((r, i) => h(MemRow, { key: i, entry: r, query: q.trim() })),
+                    (layer === 'semantic' ? list : episodeRows).length === 0
+                      ? h('div', { className: NS + '-c-mm-empty' }, layer === 'semantic' ? '没有匹配的语义记忆' : '没有匹配的情景记忆')
+                      : layer === 'semantic'
+                        ? list.map((r, i) => h(MemRow, { key: i, entry: r, query: q.trim() }))
+                        : episodeRows.map((ep, i) => episodeRow(ep, q.trim(), i)),
                   ),
                 ),
                 h(
                   'div',
                   { className: NS + '-c-mm-foot' },
-                  h('span', null, 'Esc 关闭 · 点击任意一条展开全文'),
+                  h('span', null, layer === 'semantic' ? 'Esc 关闭 · 点击任意一条展开全文' : 'Esc 关闭 · 情景记忆是运行留下的原始记录，只读'),
                   h('span', { className: 'grow' }),
-                  kind !== 'all' || needle
+                  layer === 'semantic' && (kind !== 'all' || needle)
                     ? h('span', { className: 'num' }, '筛选出 ' + list.length + ' / ' + rows.length + ' 条')
+                    : layer === 'episodic' && needle
+                      ? h('span', { className: 'num' }, '筛选出 ' + episodeRows.length + ' / ' + episodes.length + ' 条')
                     : null,
                 ),
               ),
@@ -3839,8 +4066,9 @@ window.__ModuleLoader__.load({
           );
         }
 
-        function BotMemoryCard({ semantic, limit, bot, onChanged, busy }) {
+        function BotMemoryCard({ semantic, memories, limit, bot, onChanged, busy }) {
           const rows = memoryRows(semantic);
+          const episodes = Array.isArray(memories) ? memories : [];
           const [order, setOrder] = React.useState('newest');
           const [openAll, setOpenAll] = React.useState(false);
           const [atBottom, setAtBottom] = React.useState(false);
@@ -3900,8 +4128,8 @@ window.__ModuleLoader__.load({
             null,
             h(CCardHead, {
               title: '记忆',
-              count: rows.length ? '共 ' + rows.length + ' 条' : '空',
-              right: rows.length
+              count: rows.length || episodes.length ? episodes.length + ' 条情景 · ' + rows.length + ' 条语义' : '空',
+              right: rows.length || episodes.length
                 ? h(
                     CLink,
                     { onClick: () => setOrder(order === 'newest' ? 'oldest' : 'newest') },
@@ -3948,7 +4176,7 @@ window.__ModuleLoader__.load({
                     ),
                   ),
             ),
-            rows.length > 0
+            rows.length > 0 || episodes.length > 0
               ? h(
                   'div',
                   { className: NS + '-c-memfoot' },
@@ -3957,7 +4185,7 @@ window.__ModuleLoader__.load({
                     { className: 'num' },
                     limit && preview.length < rows.length
                       ? '显示前 ' + preview.length + ' 条 · 共 ' + rows.length + ' 条'
-                      : '共 ' + rows.length + ' 条 · 可滚动查看',
+                      : '共 ' + rows.length + ' 条语义 · 可滚动查看',
                   ),
                   h('span', { className: 'grow' }),
                   canEdit
@@ -3967,7 +4195,7 @@ window.__ModuleLoader__.load({
                         '＋ 新增记忆',
                       )
                     : null,
-                  h(CLink, { onClick: () => setOpenAll(true) }, '查看全部 ' + rows.length + ' 条 →'),
+                  h(CLink, { onClick: () => setOpenAll(true) }, '查看全部（' + episodes.length + ' 情景 · ' + rows.length + ' 语义） →'),
                 )
               : null,
             // 编辑面板：/memory/update 直接写 semantic.json（即被注入系统提示的那份）
@@ -4024,7 +4252,7 @@ window.__ModuleLoader__.load({
                   ),
                 )
               : null,
-            openAll ? h(MemoryModal, { rows, order, onClose: () => setOpenAll(false) }) : null,
+            openAll ? h(MemoryModal, { rows, episodes, order, onClose: () => setOpenAll(false) }) : null,
           );
         }
 
@@ -4067,7 +4295,7 @@ window.__ModuleLoader__.load({
             h(BotSituation, { bot, detail, act, busy, onForm }),
             h(BotGoalCard, { bot, detail, busy, onForm }),
             h(BotRunsCard, { runs: detail?.runs ?? [], preview: true, onAll: onDetail, onOpen: onOpenRun, botName: bot.name }),
-            h(BotMemoryCard, { semantic: detail?.semantic, limit: 3, bot, onChanged, busy }),
+            h(BotMemoryCard, { semantic: detail?.semantic, memories: detail?.memories, limit: 3, bot, onChanged, busy }),
           );
         }
 
@@ -4213,6 +4441,7 @@ window.__ModuleLoader__.load({
           const [onExceed, setOnExceed] = React.useState('stop');
           const [providers, setProviders] = React.useState([]);
           const [err, setErr] = React.useState('');
+          const goalIsStanding = detail?.goal?.type === 'standing';
 
           const openEdit = () => {
             setName(bot.name ?? '');
@@ -4256,7 +4485,7 @@ window.__ModuleLoader__.load({
               setErr('每月预算不能小于每日预算');
               return;
             }
-            const cadence = buildCadence(mode, hours, time, days, custom);
+            const cadence = goalIsStanding ? buildCadence(mode, hours, time, days, custom) : undefined;
             const res = await onSave({
               name: name.trim(),
               role: role.trim(),
@@ -4302,7 +4531,7 @@ window.__ModuleLoader__.load({
                   'div',
                   { className: NS + '-c-kv' },
                   h('span', { className: 'k' }, '执行周期'),
-                  h('span', { className: 'v' }, cCadenceText(detail?.goal?.cadence)),
+                  h('span', { className: 'v' }, !detail?.goal ? '未设置目标' : goalIsStanding ? cCadenceText(detail.goal.cadence) : '仅手动执行（一次性）'),
                 ),
                 h(
                   'div',
@@ -4425,6 +4654,7 @@ window.__ModuleLoader__.load({
                   'div',
                   { className: NS + '-c-field wide' },
                   h('label', null, '执行周期'),
+                  goalIsStanding ? h('div', null,
                   h(
                     'div',
                     { className: NS + '-c-seg' },
@@ -4493,6 +4723,10 @@ window.__ModuleLoader__.load({
                       )
                     : null,
                   h('span', { className: NS + '-c-card-count', style: { marginTop: 6 } }, '按宿主机时区触发'),
+                  ) : h('div', { style: { fontSize: 12, lineHeight: '19px', padding: '9px 11px', borderRadius: 8, background: 'var(--c-layer2, rgba(255,255,255,.03))', border: '0.5px solid var(--c-stroke, rgba(255,255,255,.08))', color: 'var(--c-l2, #a8a9af)' } },
+                    h('b', { style: { color: 'var(--c-l1, #ededf0)' } }, detail?.goal ? '一次性目标 · 仅手动执行，不设周期。' : '还没有目标，暂时没有可调的执行周期。'),
+                    detail?.goal ? '做到完成就等你确认归档；需要每天/每周自动跑，请先另设「常驻守护」目标。' : '请先设目标；只有常驻守护目标可以设置周期。',
+                  ),
                 ),
                 h(
                   'div',
@@ -4616,117 +4850,152 @@ window.__ModuleLoader__.load({
           );
         }
 
+        // ---------- 快照总览弹窗（P1：查看全部不再只是死按钮） ----------
+        function SnapshotsModal({ snapshots, onClose }) {
+          const list = Array.isArray(snapshots) ? snapshots : [];
+          React.useEffect(() => {
+            const onKey = (e) => { if (e.key === 'Escape') onClose(); };
+            document.addEventListener('keydown', onKey);
+            return () => document.removeEventListener('keydown', onKey);
+          }, [onClose]);
+          return portal(
+            h('div', { className: NS + '-c-mm-back', onClick: (e) => { if (e.target === e.currentTarget) onClose(); } },
+              h('div', { className: NS + '-c-mm ' + NS + '-c-scope', role: 'dialog', 'aria-modal': 'true', 'aria-label': '快照列表' },
+                h('div', { className: NS + '-c-mm-head' },
+                  h('span', { className: 't' }, '快照'),
+                  h('span', { className: 'c num' }, list.length + ' 个 · 保留最近 10 个'),
+                  h('button', { className: NS + '-c-mm-x', onClick: onClose, 'aria-label': '关闭（Esc）', title: '关闭（Esc）' }, '✕'),
+                ),
+                h('div', { className: NS + '-c-mm-tools', style: { display: 'block', lineHeight: '19px', color: 'var(--c-l2)', fontSize: 12 } },
+                  '文件数为 0 的快照也是真实记录：只读轮没有改动工作区，没有文件可回滚，但不是失败。快照只覆盖工作区，不覆盖 CUA 外部操作。',
+                ),
+                h('div', { className: NS + '-c-mm-listwrap' },
+                  h('div', { className: NS + '-c-mm-list' },
+                    list.length === 0
+                      ? h('div', { className: NS + '-c-mm-empty' }, '还没有快照')
+                      : list.map((s) => h('div', { key: s.id, style: { padding: '11px 0', borderTop: '1px solid var(--c-l2b)' } },
+                          h('div', { style: { display: 'flex', gap: 8, alignItems: 'baseline', flexWrap: 'wrap' } },
+                            h('span', { className: 'mono', style: { fontSize: 11, color: 'var(--c-l1)', wordBreak: 'break-all' } }, s.id),
+                            h('span', { className: 'num', style: { marginLeft: 'auto', fontSize: 11, color: 'var(--c-l2)' } }, (s.fileCount ?? 0) + ' 个文件 · ' + (s.totalBytes ?? 0) + ' B'),
+                          ),
+                          h('div', { style: { fontSize: 11, lineHeight: '18px', color: 'var(--c-l3)', marginTop: 4 } },
+                            (s.note || (s.runId ? '运行自动快照' : '手动快照')) + ' · ' + new Date(s.createdAt).toLocaleString('zh-CN', { hour12: false }),
+                          ),
+                          h('div', { style: { fontSize: 11, lineHeight: '18px', color: 'var(--c-l3)' } },
+                            s.runId ? '关联运行 ' + s.runId : '未关联运行',
+                          ),
+                        )),
+                  ),
+                ),
+                h('div', { className: NS + '-c-mm-foot' },
+                  h('span', null, '只读列表 · 回滚入口仍在卡片里，仅对非空快照开放'),
+                  h('span', { className: 'grow' }),
+                  h(CBtn, { size: 'sm', onClick: onClose }, '关闭'),
+                ),
+              ),
+            ),
+          );
+        }
+
         // ---------- 快照与危险区 ----------
-        // ⭐ 0.3.8：按「文件证据」显示。抓取类 Bot 的快照全是 0 个文件，
-        //   整卡展示只会让人困惑（截图反馈）；只要出现过非空快照（含
-        //   用户后来改了任务、开始写文件），卡片自动恢复完整形态。
+        // P1：全空快照也是真实记录，不能把整卡藏起来。卡片展示总数+最近几条；
+        // 「查看全部」打开 SnapshotsModal；回滚仍只对含文件的快照开放。
         function BotSnapshotsCard({ bot, detail, busy, act }) {
           const [confirmRollback, setConfirmRollback] = React.useState('');
           const [confirmDelete, setConfirmDelete] = React.useState(false);
+          const [showAll, setShowAll] = React.useState(false);
           const snaps = detail?.snapshots ?? [];
           const usage = detail?.snapshotUsage;
-          const fileSnapCount = snaps.filter((s) => (s.fileCount ?? 0) > 0).length;
-          const everTouchedFiles = fileSnapCount > 0;
-          if (!everTouchedFiles) {
-            return h(
-              CCard,
-              null,
-              h(CCardHead, { title: '快照与回滚', right: h(CPill, { tone: 'muted' }, '未启用') }),
-              h(
-                'div',
-                { className: NS + '-c-card-body' },
-                h('div', { className: NS + '-c-empty' }, h('p', null, '这个 Bot 到目前没有写过任何文件，快照与回滚用不上。等它开始产出或修改文件后，这里会自动出现回滚能力。')),
-                h(
-                  'div',
-                  { className: NS + '-c-danger' },
-                  h('span', { className: 'lb' }, '危险操作 · 不可恢复'),
-                  h(
-                    CBtn,
-                    {
-                      size: 'sm',
-                      kind: 'danger',
-                      disabled: busy,
-                      onClick: () => {
-                        if (!confirmDelete) {
-                          setConfirmDelete(true);
-                          return;
-                        }
-                        setConfirmDelete(false);
-                        act('botDelete', bot);
-                      },
-                    },
-                    confirmDelete ? '确认删除？不可恢复' : '删除这个 Bot',
-                  ),
-                ),
-              ),
-            );
-          }
+          const nonEmpty = snaps.filter((s) => (s.fileCount ?? 0) > 0);
+          const hasFileSnapshots = nonEmpty.length > 0;
+          const dangerZone = h(
+            'div',
+            { className: NS + '-c-danger' },
+            h('span', { className: 'lb' }, '危险操作 · 不可恢复'),
+            h(
+              CBtn,
+              {
+                size: 'sm',
+                kind: 'danger',
+                disabled: busy,
+                onClick: () => {
+                  if (!confirmDelete) {
+                    setConfirmDelete(true);
+                    return;
+                  }
+                  setConfirmDelete(false);
+                  act('botDelete', bot);
+                },
+              },
+              confirmDelete ? '确认删除？不可恢复' : '删除这个 Bot',
+            ),
+          );
           return h(
             CCard,
             null,
             h(CCardHead, {
               title: '快照与回滚',
               count: usage ? usage.count + ' 个快照 · ' + Math.round((usage.bytes || 0) / 1024) + ' KB' : String(snaps.length) + ' 个快照',
-              right: h(CBtn, { size: 'sm', disabled: busy, onClick: () => act('snapshot', bot) }, '打快照'),
+              right: snaps.length ? h('div', { style: { display: 'flex', gap: 6 } },
+                h(CBtn, { size: 'sm', onClick: () => setShowAll(true) }, '查看全部 ' + snaps.length + ' 个'),
+                h(CBtn, { size: 'sm', disabled: busy, onClick: () => act('snapshot', bot) }, '打快照'),
+              ) : null,
             }),
             h(
               'div',
               { className: NS + '-c-card-body tight' },
               snaps.length === 0
                 ? h('div', { className: NS + '-c-empty' }, h('p', null, '还没有快照。真实执行前会自动打一个；也可以现在手动打一个。'))
-                : snaps.filter((s) => (s.fileCount ?? 0) > 0).slice(0, 8).map((s) =>
-                    h(
-                      'div',
-                      { key: s.id, className: NS + '-c-run', style: { gridTemplateColumns: '6px minmax(0,1fr) auto auto' } },
-                      h('span', { className: NS + '-c-dot ok' }),
-                      h(
-                        'span',
-                        { style: { color: 'var(--dsw-alias-label-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
-                        (s.note || (s.runId ? '运行前自动快照' : '手动快照')) + ' · ' + cWhen(s.createdAt),
+                : !hasFileSnapshots
+                  ? h('div', null,
+                      h('div', { style: { fontSize: 12, lineHeight: '20px', color: 'var(--c-l2)', padding: '2px 0 8px' } },
+                        '这 ' + snaps.length + ' 个快照的文件数都是 0。这个 Bot 只调用只读工具（如 http_get），没有改动工作区，所以没有文件可回滚——空快照不是失败。',
                       ),
-                      h('span', { className: 'id' }, s.fileCount + ' 个文件 · ' + Math.round((s.totalBytes || 0) / 1024) + ' KB'),
+                      snaps.slice(0, 3).map((s) => h(
+                        'div',
+                        { key: s.id, className: NS + '-c-run', style: { gridTemplateColumns: '6px minmax(0,1fr) auto' } },
+                        h('span', { className: NS + '-c-dot idle' }),
+                        h('div', { style: { minWidth: 0 } },
+                          h('div', { style: { color: 'var(--c-l1)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
+                            (s.runId ? '运行前自动快照' : '手动快照') + ' · ' + cWhen(s.createdAt),
+                          ),
+                          h('div', { style: { fontFamily: 'ui-monospace, monospace', fontSize: 10, color: 'var(--c-l3)', overflowWrap: 'anywhere' } }, s.id),
+                        ),
+                        h('span', { className: 'id' }, (s.fileCount ?? 0) + ' 个文件 · ' + Math.round((s.totalBytes || 0) / 1024) + ' KB'),
+                      )),
+                      snaps.length > 3 ? h('div', { style: { fontSize: 11, color: 'var(--c-l3)', paddingTop: 6 } }, '卡片只列最近 3 个；上方「查看全部」可看全部 ' + snaps.length + ' 个。') : null,
+                    )
+                  : nonEmpty.slice(0, 8).map((s) =>
                       h(
-                        CBtn,
-                        {
-                          size: 'sm',
-                          kind: confirmRollback === s.id ? 'danger' : undefined,
-                          disabled: busy,
-                          onClick: () => {
-                            if (confirmRollback !== s.id) {
-                              setConfirmRollback(s.id);
-                              return;
-                            }
-                            setConfirmRollback('');
-                            act('rollback', bot, { snapshotId: s.id });
+                        'div',
+                        { key: s.id, className: NS + '-c-run', style: { gridTemplateColumns: '6px minmax(0,1fr) auto auto' } },
+                        h('span', { className: NS + '-c-dot ok' }),
+                        h('span', { style: { color: 'var(--dsw-alias-label-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
+                          (s.note || (s.runId ? '运行前自动快照' : '手动快照')) + ' · ' + cWhen(s.createdAt),
+                        ),
+                        h('span', { className: 'id' }, s.fileCount + ' 个文件 · ' + Math.round((s.totalBytes || 0) / 1024) + ' KB'),
+                        h(
+                          CBtn,
+                          {
+                            size: 'sm',
+                            kind: confirmRollback === s.id ? 'danger' : undefined,
+                            disabled: busy,
+                            onClick: () => {
+                              if (confirmRollback !== s.id) {
+                                setConfirmRollback(s.id);
+                                return;
+                              }
+                              setConfirmRollback('');
+                              act('rollback', bot, { snapshotId: s.id });
+                            },
                           },
-                        },
-                        confirmRollback === s.id ? '确认回滚？' : '回滚',
+                          confirmRollback === s.id ? '确认回滚？' : '回滚',
+                        ),
                       ),
                     ),
-                  ),
-              h(
-                'div',
-                { className: NS + '-c-danger' },
-                h('span', { className: 'lb' }, '危险操作 · 不可恢复'),
-                h(
-                  CBtn,
-                  {
-                    size: 'sm',
-                    kind: 'danger',
-                    disabled: busy,
-                    onClick: () => {
-                      if (!confirmDelete) {
-                        setConfirmDelete(true);
-                        return;
-                      }
-                      setConfirmDelete(false);
-                      act('botDelete', bot);
-                    },
-                  },
-                  confirmDelete ? '确认删除？不可恢复' : '删除这个 Bot',
-                ),
-              ),
+              dangerZone,
             ),
+            showAll ? h(SnapshotsModal, { snapshots: snaps, onClose: () => setShowAll(false) }) : null,
           );
         }
 
@@ -4764,75 +5033,72 @@ window.__ModuleLoader__.load({
               ),
               h('div', { className: NS + '-c-drole' }, bot.role),
             ),
+            h(FirstRunGuide, { bot, detail, act, busy }),
             h(BotSituation, { bot, detail, act, busy, onForm }),
             h(BotGoalCard, { bot, detail, busy, onForm }),
             h(BotRunsCard, { runs: detail?.runs ?? [], preview: false, onAll: onAllRuns, onOpen: onOpenRun, botName: bot.name }),
-            h(BotMemoryCard, { semantic: detail?.semantic, bot: full, onChanged, busy }),
+            h(BotMemoryCard, { semantic: detail?.semantic, memories: detail?.memories, bot: full, onChanged, busy }),
             h(BotRoutinesCard, { bot, routines: detail?.routines ?? [], busy, onChanged }),
+            h(CuaCardV04, { bot: full, detail, busy, onChanged }),
             h(BotConfigCard, { bot: full, detail, busy, onSave: onSaveConfig }),
             h(BotNotifyCard, { bot: full, busy, onChanged }),
             h(BotSnapshotsCard, { bot: full, detail, busy, act }),
+            h(PackCardV04, { bot: full }),
           );
         }
 
         // ---------- 运行记录 tab ----------
-        function ConsoleRuns({ bots, busy, onOpenRun }) {
+        function ConsoleRuns({ bots, busy, onOpenRun, day, onClearDay }) {
           const [runs, setRuns] = React.useState(null);
           const [health, setHealth] = React.useState(null);
           const [filter, setFilter] = React.useState('all');
-          const [page, setPage] = React.useState(0);
-          const [err, setErr] = React.useState('');
-          /**
-           * 每 Bot 取几条。
-           * ⚠️ 旧版写死 limit=20 且**把它当成总数**，于是磁盘上有 50 条记录时，
-           *    面板只显示 20 条，「第 2 页」也只有那 20 条里的后半段，
-           *    更早的 30 条永远看不到（issue：运行记录固定 20 条）。
-           *    现在 limit 只表示「每 Bot 取几条」，总数由服务端 total 告知，
-           *    并提供「加载更多」逐次扩大窗口。
-           */
-          const [limit, setLimit] = React.useState(20);
+          const [page, setPage] = React.useState(1);
           const [totalAll, setTotalAll] = React.useState(0);
+          const [pages, setPages] = React.useState(1);
+          const [err, setErr] = React.useState('');
+          // ⭐ v0.4.0 用户要求：运行历史必须是真正的分页，不再用滚动列表 / 无限加载。
+          //    每页 10 条，页码由服务端计算；切页只请求当页。
           const pageSize = 10;
 
-          const load = React.useCallback(async () => {
+          const load = React.useCallback(async (p) => {
             try {
-              // v0.3.9 刀 3：一次聚合请求取代「每 Bot 一个 /runs/list」的 N+1
-              const j = await cget('/runs/aggregate?limit=' + limit);
+              const qs = '/runs/aggregate?page=' + p + '&pageSize=' + pageSize + (filter === 'all' ? '' : '&botId=' + encodeURIComponent(filter)) + (day ? '&day=' + encodeURIComponent(day) : '');
+              const j = await cget(qs);
               if (!j?.ok) throw new Error(j?.message || '读取失败');
               const list = (j.value?.runs ?? []).slice();
               list.sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt));
               setRuns(list);
               setHealth(j.value?.health ?? null);
-              // total 是磁盘真实条数；服务端没给时退回本次条数（老宿主兼容）
-              setTotalAll(Number(j.value?.total ?? list.length));
+              setTotalAll(Number(j.value?.total ?? j.value?.loaded ?? list.length));
+              setPages(Number(j.value?.pages ?? Math.max(1, Math.ceil(list.length / pageSize))));
               setErr('');
             } catch (e) {
               setErr(String(e?.message ?? e));
             }
-          }, [bots, limit]);
+          }, [bots, filter, day]);
 
-          React.useEffect(() => {
-            void load();
-          }, [load]);
+          React.useEffect(() => { void load(page); }, [load, page]);
+          React.useEffect(() => { setPage(1); }, [day, filter]);
 
-          const list = (runs ?? []).filter((r) => filter === 'all' || r.botId === filter);
-          const pages = Math.max(1, Math.ceil(list.length / pageSize));
-          const safe = Math.min(page, pages - 1);
-          const view = list.slice(safe * pageSize, safe * pageSize + pageSize);
-          // 还有没被取回的历史（服务端 total 大于本次回传条数）
-          const hasMore = (runs?.length ?? 0) < totalAll;
+          const list = runs ?? [];
+          const safe = Math.min(page, pages);
+          const hasMore = safe < pages;
+
+          const pageBtns = [];
+          for (let i = 1; i <= pages; i++) {
+            if (pages > 7 && i > 2 && i < pages - 1 && Math.abs(i - safe) > 1) {
+              if (pageBtns[pageBtns.length - 1] !== '…') pageBtns.push('…');
+              continue;
+            }
+            pageBtns.push(i);
+          }
 
           return h(
             CCard,
             null,
             h(CCardHead, {
               title: '运行记录',
-              // 显示真实总数，并标注「已载入多少」，避免把窗口大小当成总数
-              count: runs
-                ? hasMore
-                  ? '共 ' + totalAll + ' 条 · 已载入 ' + list.length
-                  : '共 ' + list.length + ' 条'
-                : '读取中…',
+              count: runs ? '共 ' + totalAll + ' 条 · 每页 ' + pageSize + ' 条' : '读取中…',
               right: h(
                 'div',
                 { style: { display: 'flex', gap: 8, alignItems: 'center' } },
@@ -4848,13 +5114,23 @@ window.__ModuleLoader__.load({
                     value: filter,
                     onChange: (e) => {
                       setFilter(e.target.value);
-                      setPage(0);
+                      setPage(1);
                     },
                   },
                   h('option', { value: 'all' }, '全部 Bot'),
                   ...bots.map((b) => h('option', { key: b.id, value: b.id }, b.name)),
                 ),
-                h(CBtn, { size: 'sm', onClick: () => void load(), disabled: busy }, '刷新'),
+                day ? h('span', { className: NS + '-c-chip' }, '日期 ' + day, h('button', { type: 'button', onClick: () => onClearDay && onClearDay(), style: { marginLeft: 6, border: 0, background: 'transparent', color: 'inherit', cursor: 'pointer' } }, '×')) : null,
+                h(CBtn, {
+                  size: 'sm',
+                  onClick: () => {
+                    const lines = ['# 运行记录 · 第 ' + safe + ' / ' + pages + ' 页', '', ...list.map((r) => '- ' + cWhen(r.startedAt) + ' · ' + statusText(r.status) + ' · ' + r.botName + ' · ' + fmtCost(r.usage) + ' · #' + r.id)];
+                    const blob = new Blob([lines.join('\n')], { type: 'text/markdown;charset=utf-8' });
+                    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'runs-page-' + safe + '.md'; document.body.appendChild(a); a.click();
+                    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 800);
+                  },
+                }, '导出本页 .md'),
+                h(CBtn, { size: 'sm', onClick: () => void load(page), disabled: busy }, '刷新'),
               ),
             }),
             h(
@@ -4865,7 +5141,7 @@ window.__ModuleLoader__.load({
                 ? h('div', { className: NS + '-c-empty' }, h('p', null, '正在读取运行记录…'))
                 : list.length === 0
                   ? h('div', { className: NS + '-c-empty' }, h('p', null, '还没有运行记录。'))
-                  : view.map((r) =>
+                  : list.map((r) =>
                       h(
                         'div',
                         {
@@ -4887,43 +5163,32 @@ window.__ModuleLoader__.load({
                         h('span', { className: 'cv' }, h(IconChevron, { size: 12 })),
                       ),
                     ),
-              runs && (list.length > pageSize || hasMore)
+              pages > 1
                 ? h(
                     'div',
-                    { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 8, paddingTop: 10, borderTop: '1px solid var(--dsw-alias-border-l1)' } },
-                    h(
-                      'span',
-                      { className: NS + '-c-card-count num' },
-                      '第 ' + (safe + 1) + ' / ' + pages + ' 页' + (hasMore ? ' · 还有更早的记录未载入' : ''),
-                    ),
+                    { className: NS + '-c-pager' },
+                    h(CBtn, { size: 'sm', disabled: safe <= 1, onClick: () => setPage(safe - 1) }, '上一页'),
                     h(
                       'div',
-                      { style: { display: 'flex', gap: 6 } },
-                      h(CBtn, { size: 'sm', disabled: safe === 0, onClick: () => setPage(safe - 1) }, '上一页'),
-                      h(CBtn, { size: 'sm', disabled: safe >= pages - 1, onClick: () => setPage(safe + 1) }, '下一页'),
-                      // ⭐ 「加载更多」：每点一次把窗口扩 40 条（每 Bot），
-                      //    直到覆盖服务端的 total —— 这样更早的记录不再是死角。
-                      hasMore
-                        ? h(
-                            CBtn,
-                            {
-                              size: 'sm',
-                              kind: 'primary',
-                              disabled: busy,
-                              onClick: () => {
-                                setLimit((v) => Math.min(v + 40, 500));
-                                setPage(0);
-                              },
-                            },
-                            '加载更早的记录',
-                          )
-                        : null,
+                      { style: { display: 'flex', gap: 4, flexWrap: 'wrap' } },
+                      pageBtns.map((n, i) =>
+                        n === '…'
+                          ? h('span', { key: 'e' + i, style: { padding: '0 4px', color: 'var(--dsw-alias-label-tertiary)' } }, '…')
+                          : h(
+                              CBtn,
+                              { key: n, size: 'sm', kind: n === safe ? 'primary' : undefined, onClick: () => setPage(n) },
+                              String(n),
+                            ),
+                      ),
                     ),
+                    h(CBtn, { size: 'sm', disabled: safe >= pages, onClick: () => setPage(safe + 1) }, '下一页'),
+                    h('span', { className: NS + '-c-card-count num' }, '第 ' + safe + ' / ' + pages + ' 页'),
                   )
                 : null,
             ),
           );
         }
+
 
         // ---------- 开关 / 设置 ----------
         function CSwitch({ value, onChange, disabled }) {
@@ -5063,6 +5328,16 @@ window.__ModuleLoader__.load({
                     }),
                   ),
                 ),
+                h(CRow, {
+                  label: '每日简报',
+                  hint: s.dailyBrief
+                    ? '每天 09:00（本机时间）弹一条昨日报；成功单次不再逐条通知，失败仍通知' + (s.notifySystem === false ? '。注意：系统通知总开关已关闭，不会弹出' : '')
+                    : '关闭 · 仍按上面的通知规则逐条提醒；开启后每天 09:00 汇总昨天',
+                }, h(CSwitch, {
+                  value: s.dailyBrief === true,
+                  onChange: (v) => patch('dailyBrief', v),
+                  disabled: busy,
+                })),
               ),
             ),
             h(
@@ -5108,6 +5383,7 @@ window.__ModuleLoader__.load({
                 notice ? h('div', { style: { marginTop: 8, fontSize: 12, color: 'var(--dsw-alias-state-success-primary)' } }, notice) : null,
               ),
             ),
+            h(ConfigAdvancedV04, { busy }),
           );
         }
 
@@ -5136,6 +5412,9 @@ window.__ModuleLoader__.load({
             void load();
           }, [load]);
 
+          const checks = report?.checks ?? [];
+          const okChecks = checks.filter((c) => c.level === 'ok').length;
+          const allChecksOk = checks.length > 0 && okChecks === checks.length;
           const tone = (level) =>
             level === 'error'
               ? 'var(--dsw-alias-state-error-primary)'
@@ -5151,7 +5430,8 @@ window.__ModuleLoader__.load({
               count: report ? 'v' + report.version : null,
               right: h(
                 'div',
-                { style: { display: 'flex', gap: 8 } },
+                { style: { display: 'flex', gap: 8, alignItems: 'center' } },
+                report ? h(CPill, { tone: allChecksOk ? 'ok' : 'warn' }, okChecks + '/' + checks.length + ' 通过') : null,
                 h(CBtn, { size: 'sm', onClick: () => void load(), disabled: busy }, busy ? '读取中…' : '刷新'),
                 h(CBtn, {
                   size: 'sm',
@@ -5196,11 +5476,40 @@ window.__ModuleLoader__.load({
                         ),
                       ),
                     ),
+              report && allChecksOk ? h('div', { className: NS + '-c-hint', style: { fontSize: 12, lineHeight: '18px', marginTop: 10 } },
+                '下一步：四层都正常，只说明插件加载与可用模型探测没报错；工具副作用登记、价格未知与 CUA Gate 0 在「设置 → 高级」另行核对。',
+              ) : null,
+              report?.text
+                ? h('details', { style: { marginTop: 14 } },
+                    h('summary', { style: { cursor: 'pointer', fontSize: 12, fontWeight: 600, color: LABEL_2 } }, '诊断文本（可复制贴 issue）'),
+                    h('pre', {
+                      style: { margin: '8px 0 0', padding: 10, borderRadius: R_SM, background: BG_L3, fontSize: 11, lineHeight: 1.7, whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace', maxHeight: 240, overflow: 'auto' },
+                    }, report.text),
+                  )
+                : null,
+              report?.env
+                ? h('div', { className: NS + '-c-adv-sec', style: { marginTop: 14 } },
+                    h('div', { className: NS + '-c-adv-title' }, '运行环境'),
+                    h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0,1fr))', gap: 8, marginTop: 8 } },
+                      ...[
+                        ['插件版本', report.env.pluginVersion],
+                        ['加载时间', report.env.loadedAt ? cWhen(report.env.loadedAt) : '—'],
+                        ['Node', report.env.nodeVersion ?? '—'],
+                        ['工具注册', (report.env.registeredCount ?? '—') + ' / ' + (report.env.expectedTools ?? '—')],
+                        ['数据目录', report.env.homeDir],
+                        ['时区', Intl.DateTimeFormat().resolvedOptions().timeZone],
+                      ].map(([k, v]) => h('div', { key: k, className: NS + '-c-kv' }, h('span', null, k), h('b', { style: { wordBreak: 'break-all' } }, String(v)))),
+                    ),
+                  )
+                : null,
             ),
           );
         }
 
         // ---------- 控制台外壳 ----------
+        // v0.4.0：诊断页顶部先展示首跑漏斗（A5），下面是既有四层自检。
+        const ConsoleDoctorWithFunnel = () => h('div', null, h(FunnelCardV04, null), h(CuaGateCardV04, null), h(ConsoleDoctor, null));
+
         function BotConsole() {
           const [tab, setTab] = React.useState('bots');
           const [detailView, setDetailView] = React.useState(false);
@@ -5212,6 +5521,8 @@ window.__ModuleLoader__.load({
           const [err, setErr] = React.useState('');
           const [form, setForm] = React.useState(null);
           const [openRun, setOpenRun] = React.useState(null);
+          const [runsTab, setRunsTab] = React.useState('history');
+          const [runsDay, setRunsDay] = React.useState('');
 
           const bots = data?.bots ?? [];
           const selected = bots.find((b) => b.id === sel) || bots[0] || null;
@@ -5245,6 +5556,7 @@ window.__ModuleLoader__.load({
           }, []);
 
           React.useEffect(() => {
+            funnelOnce('panel_opened');
             void refresh();
           }, [refresh]);
 
@@ -5275,6 +5587,9 @@ window.__ModuleLoader__.load({
                   setDetail(null);
                   setDetailView(false);
                 }
+                if (kind === 'botCreate') funnelOnce('bot_created');
+                if (kind === 'dry') funnelOnce('first_dryrun');
+                if (kind === 'run') funnelOnce('first_realrun');
                 await refresh();
                 if (kind === 'botCreate' && res.value?.id) setSel(res.value.id);
                 if (!res.deleted && sel) await loadDetail(sel);
@@ -5311,9 +5626,11 @@ window.__ModuleLoader__.load({
 
           const today = data?.stats?.todayCostCny ?? 0;
           const pending = bots.reduce(
-            (n, b) => n + (b.pendingConfirmCount || 0) + (b.blocked ? 1 : 0),
+            (n, b) => n + (b.pendingConfirmCount || 0) + (b.awaitingReviewCount || 0) + (b.blocked ? 1 : 0),
             0,
           );
+          const nextRunIso = bots.map((b) => b.goalNextRunAt).filter(Boolean).sort()[0] || '';
+          const waitingBots = bots.filter((b) => b.blocked || b.pendingConfirmCount > 0 || b.awaitingReviewCount > 0).length;
           const hb = data?.heartbeat;
           const hbMin = hb?.lastBeatAt ? Math.max(0, Math.floor((hb.staleMs || 0) / 60_000)) : null;
 
@@ -5350,45 +5667,43 @@ window.__ModuleLoader__.load({
             }),
           );
 
-          const botsView = selected
+          // ⭐ v0.4.0 用户 2026-12-17 要求：概览按 Bot 数量自适应——
+          //   1 个 Bot 保持单行（单卡占满整行）；2 个及以上自动双列。
+          const botsView = bots.length
             ? h(
                 'div',
-                { className: NS + '-c-ws' },
-                h(BotRail, {
-                  bots,
-                  selectedId: selected.id,
-                  onSelect: (id) => {
-                    setSel(id);
-                    setDetailView(false);
-                  },
-                  onCreate: () => setForm({ kind: 'createBot' }),
-                }),
-                h('section', null, h(BotOverview, {
-                  bot: selected,
-                  detail: detail && detail.bot?.id === selected.id ? detail : null,
-                  act,
-                  busy,
-                  onDetail: () => setDetailView(true),
-                  onForm: setForm,
-                  onOpenRun: setOpenRun,
-                  onChanged: () => { if (selected?.id) void loadDetail(selected.id); },
-                })),
-              )
-            : h(
-                CCard,
                 null,
-                h(CCardHead, { title: '开始' }),
                 h(
                   'div',
-                  { className: NS + '-c-card-body' },
+                  { className: NS + '-c-overview-head' },
                   h(
                     'div',
-                    { className: NS + '-c-empty' },
-                    h('p', null, '还没有 Bot。Bot 是一个常驻的 AI 同事：有自己的目标、记忆和工作区；执行前会打快照，随时能回滚。'),
-                    h(CBtn, { kind: 'primary', onClick: () => setForm({ kind: 'createBot' }) }, '新建 Bot'),
+                    null,
+                    h('h2', { className: NS + '-c-overview-title' }, waitingBots > 0 ? '今天，' + bots.length + ' 个 Bot 里 ' + waitingBots + ' 个在等你' : '今天，' + bots.length + ' 个 Bot 正在自己跑'),
+                    h('p', { className: NS + '-c-overview-sub' }, '巡检在跑 · ' + (nextRunIso ? '下次自动执行 ' + cWhen(nextRunIso) : '当前没有自动节奏，可手动执行') + ' · 点任意卡片查看详情 / 执行 / 调目标'),
+                  ),
+                  h('div', { style: { display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', marginLeft: 'auto' } },
+                    h(CBtn, { size: 'sm', onClick: () => { setDetailView(false); setTab('runs'); setRunsTab('brief'); } }, '看今天的简报'),
+                    h(CBtn, { size: 'sm', kind: 'primary', onClick: () => setForm({ kind: 'createBot' }) }, '＋ 新建 Bot'),
                   ),
                 ),
-              );
+                h(BotGrid, {
+                  bots,
+                  onOpen: (id) => {
+                    setSel(id);
+                    setDetailView(true);
+                  },
+                }),
+                h(
+                  'div',
+                  { className: NS + '-c-overview-note' },
+                  '每个 Bot 有独立工作区与快照；真实执行前自动打快照，可在详情页回滚。CUA 打开的是工作区以外的真实应用，快照不能回滚它。',
+                ),
+              )
+            : h(EmptyOverviewV04, {
+                onCreate: (prefill) => setForm({ kind: 'createBot', prefill }),
+                onCreateBlank: () => setForm({ kind: 'createBot' }),
+              });
 
           const detailPane = selected
             ? h(
@@ -5429,11 +5744,23 @@ window.__ModuleLoader__.load({
 
           const other =
             tab === 'runs'
-              ? h(ConsoleRuns, { bots, busy, onOpenRun: setOpenRun })
+              ? h(
+                  'div',
+                  null,
+                  h(
+                    'div',
+                    { className: NS + '-c-subtabs', role: 'tablist' },
+                    h('button', { type: 'button', role: 'tab', 'aria-selected': runsTab === 'history' ? 'true' : 'false', className: NS + '-c-subtab' + (runsTab === 'history' ? ' active' : ''), onClick: () => setRunsTab('history') }, '运行历史'),
+                    h('button', { type: 'button', role: 'tab', 'aria-selected': runsTab === 'brief' ? 'true' : 'false', className: NS + '-c-subtab' + (runsTab === 'brief' ? ' active' : ''), onClick: () => setRunsTab('brief') }, '每日简报'),
+                  ),
+                  runsTab === 'brief'
+                    ? h(DailyBrief, { day: runsDay, onViewDay: (d) => { setRunsDay(d); setRunsTab('history'); } })
+                    : h(ConsoleRuns, { bots, busy, onOpenRun: setOpenRun, day: runsDay, onClearDay: () => setRunsDay('') }),
+                )
               : tab === 'settings'
                 ? h(ConsoleSettings, { bots, busy })
                 : tab === 'doctor'
-                  ? h(ConsoleDoctor)
+                  ? h(ConsoleDoctorWithFunnel)
                   : null;
 
           return h(
@@ -5477,6 +5804,7 @@ window.__ModuleLoader__.load({
                       },
                       '刷新',
                     ),
+                    h(PackImportButtonV04, { label: '导入配方' }),
                     h(
                       CBtn,
                       {
@@ -5517,33 +5845,43 @@ window.__ModuleLoader__.load({
             detailView && alert
               ? h('div', { className: NS + '-c-toast ' + (err ? 'err' : 'ok') }, alert)
               : null,
-            form
-              ? h(
-                  'div',
-                  {
-                    className: NS + '-c-modal',
-                    onMouseDown: (e) => {
-                      if (e.target === e.currentTarget) setForm(null);
-                    },
+            form && form.kind === 'createBot'
+              ? h(NewBotModalV04, {
+                  form,
+                  busy,
+                  onClose: () => setForm(null),
+                  onSubmit: (kind, extra) => {
+                    setForm(null);
+                    void act(kind, { id: undefined, model: {} }, extra);
                   },
-                  h(
+                })
+              : form
+                ? h(
                     'div',
-                    { className: NS + '-c-modal-card' },
-                    h(FormPanel, {
-                      form,
-                      busy,
-                      onClose: () => setForm(null),
-                      onSubmit: (kind, extra) => {
-                        const target =
-                          bots.find((x) => x.id === form.botId) ||
-                          { id: form.botId, name: form.botName, model: {} };
-                        setForm(null);
-                        void act(kind, target, extra);
+                    {
+                      className: NS + '-c-modal',
+                      onMouseDown: (e) => {
+                        if (e.target === e.currentTarget) setForm(null);
                       },
-                    }),
-                  ),
-                )
-              : null,
+                    },
+                    h(
+                      'div',
+                      { className: NS + '-c-modal-card' },
+                      h(FormPanel, {
+                        form,
+                        busy,
+                        onClose: () => setForm(null),
+                        onSubmit: (kind, extra) => {
+                          const target =
+                            bots.find((x) => x.id === form.botId) ||
+                            { id: form.botId, name: form.botName, model: {} };
+                          setForm(null);
+                          void act(kind, target, extra);
+                        },
+                      }),
+                    ),
+                  )
+                : null,
             openRun
               ? h(RunDetailModal, { run: openRun, onClose: () => setOpenRun(null) })
               : null,
@@ -5584,7 +5922,7 @@ window.__ModuleLoader__.load({
             try {
               void fetch('/_dsh-bot/settings', {
                 method: 'POST',
-                headers: { 'content-type': 'application/json' },
+                headers: { 'content-type': 'application/json', 'x-dsh-bot': '1' },
                 body: JSON.stringify({ settings: { sidebarEntry: enabled } }),
               }).catch(() => {});
             } catch {
@@ -5702,7 +6040,1142 @@ window.__ModuleLoader__.load({
           // 但绝不能让它把 client 的激活状态搞坏
           report('settings-section-error', String(e?.message ?? e));
         }
+// ============================================================
+// v0.4.0 · 概览网格 / 每日简报 / 高级配置 / CUA（92-console-v04.js）
+// 从 90-console 拆出：C1 深度拆分的第一步；仍是同一 IIFE 的组成部分，行为不变。
+// ============================================================
+        // ============================================================
+        // v0.4.0 · 概览网格（用户 2026-12-17 明确要求）
+        //   只有 1 个 Bot：保持单行布局（一张卡占满一行）
+        //   2 个及以上：自动切成双列
+        // ============================================================
+        function BotGrid({ bots, onOpen }) {
+          const cols = bots.length > 1 ? 2 : 1;
+          const fmtMs = (ms) => (typeof ms === 'number' && ms >= 0 ? (ms >= 1000 ? (ms / 1000).toFixed(1) + ' 秒' : Math.round(ms) + ' 毫秒') : '');
+          return h(
+            'div',
+            {
+              className: NS + '-c-botgrid',
+              style: { display: 'grid', gridTemplateColumns: 'repeat(' + cols + ', minmax(0, 1fr))', gap: 12, marginTop: 16 },
+            },
+            ...bots.map((b) => {
+              const badge = cBotBadge(b);
+              // 顶部概览由 /overview 的 BotSummary 驱动：必须读后端明确回传的
+              // goalCadence（嵌套的 b.goal 从来不在 BotSummary 里，旧写法会让所有
+              // 目标都显示成「不自动执行」）。兼容旧调用仍回退到 b.goal?.cadence。
+              const goalType = b.goalType || b.goal?.type;
+              const isOneShot = goalType === 'one-shot';
+              const cadenceCron = isOneShot ? '' : (b.goalCadence || b.goal?.cadence);
+              const cad = isOneShot ? '仅手动执行（一次性）' : cadenceCron ? cCadenceText(cadenceCron) : '不自动执行';
+              const nextText = !isOneShot && b.goalNextRunAt ? ' · 下次 ' + cWhen(b.goalNextRunAt) : '';
+              const lastParts = [];
+              if (b.lastRunAt) {
+                lastParts.push(statusText(b.lastRunStatus));
+                const dur = fmtMs(b.lastRunDurationMs);
+                if (dur) lastParts.push(dur);
+                if (b.lastRunCostKind === 'unknown') lastParts.push('费用未知');
+                else if (b.lastRunCostKind === 'free') lastParts.push('免费');
+                else if (typeof b.lastRunCostCny === 'number') lastParts.push(cMoney(b.lastRunCostCny));
+              }
+              const lastFacts = b.lastRunAt ? lastParts.join(' · ') : '还没有运行记录';
+              const names = Array.isArray(b.lastRunToolNames) ? b.lastRunToolNames : [];
+              const toolsFacts = !b.lastRunAt
+                ? '—'
+                : names.length
+                  ? names.join(' / ') + ' · ' + (b.lastRunToolCount ?? 0) + ' 次'
+                  : (b.lastRunToolCount ? '工具 ' + b.lastRunToolCount + ' 次' : '无工具调用');
+              const snapshotLabel = (b.snapshotCount ?? 0) + ' 个' +
+                ((b.snapshotCount ?? 0) > 0 && b.snapshotNonEmptyCount === 0 ? '（全空）' : '');
+              const memorySnapshot = '记忆 ' + (b.memoryCount ?? 0) + ' 条 · 快照 ' + snapshotLabel;
+              const fact = (k, v) => h('div', { style: { minWidth: 0 } },
+                h('div', { style: { fontSize: 11, lineHeight: '17px', color: 'var(--c-l3)' } }, k),
+                h('div', { className: 'num', style: { fontSize: 12, lineHeight: '19px', color: 'var(--c-l1)', overflowWrap: 'anywhere' } }, v),
+              );
+              return h(
+                'div',
+                {
+                  key: b.id,
+                  className: NS + '-c-botcard',
+                  role: 'button',
+                  tabIndex: 0,
+                  style: { cursor: 'pointer' },
+                  onClick: () => onOpen(b.id),
+                  onKeyDown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen(b.id); } },
+                },
+                h(
+                  'div',
+                  { className: NS + '-c-botcard-head' },
+                  h('span', { className: NS + '-c-dot ' + badge.dot }),
+                  h('span', { className: NS + '-c-botcard-name' }, b.name),
+                  h(CPill, { tone: badge.tone }, badge.text),
+                ),
+                h('div', { className: NS + '-c-botcard-role' }, b.role),
+                h('div', { className: NS + '-c-botcard-goal' },
+                  h('span', { className: NS + '-c-botcard-goal-k' }, '守：'),
+                  b.goalDescription || b.goalProgress || '还没有设目标，不会自动跑',
+                ),
+                h('div', { className: NS + '-c-botcard-meta' },
+                  h('span', null, '节奏：' + cad + nextText),
+                ),
+                h(
+                  'div',
+                  { style: { display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 12, paddingTop: 9, borderTop: '0.5px solid var(--c-stroke, rgba(255,255,255,.08))' } },
+                  fact('最近一轮', lastFacts),
+                  fact('本轮工具', toolsFacts),
+                  fact('记忆 / 快照', memorySnapshot),
+                ),
+                h(
+                  'div',
+                  { className: NS + '-c-botcard-foot' },
+                  h('span', { className: 'num' }, (b.runCount ?? 0) + ' 次运行 · 上次 ' + (b.lastRunAt ? cWhen(b.lastRunAt) : '从未')),
+                  h('span', { className: 'num', style: { marginLeft: 'auto' } }, '今日 ' + cMoney(b.todayCostCny ?? 0)),
+                ),
+              );
+            }),
+          );
+        }
 
+        // ============================================================
+        // v0.4.0 · 每日简报（A3）
+        //   布局要求（用户 2026-12-17）：卡片等高、卡与卡之间留出间距，
+        //   不允许出现高矮不齐 / 贴在一起的卡片。
+        // ============================================================
+        function DailyBrief({ day: outerDay, onViewDay }) {
+          const [day, setDay] = React.useState(outerDay || '');
+          const [data, setData] = React.useState(null);
+          const [err, setErr] = React.useState('');
+          React.useEffect(() => {
+            if (day) return;
+            const d = new Date(Date.now() - 86400000);
+            setDay(d.toLocaleDateString('en-CA'));
+          }, [day]);
+          React.useEffect(() => {
+            if (!day) return;
+            let alive = true;
+            (async () => {
+              try {
+                const j = await cget('/brief?day=' + encodeURIComponent(day));
+                if (!alive) return;
+                if (!j?.ok) throw new Error(j?.message || '读取失败');
+                setData(j.value);
+                setErr('');
+              } catch (e) { setErr(String(e?.message ?? e)); }
+            })();
+            return () => { alive = false; };
+          }, [day]);
+          const cardStyle = { height: '100%', display: 'flex', flexDirection: 'column', margin: 0 };
+          return h(
+            'div',
+            { style: { display: 'grid', gap: 14 } },
+            err ? h('div', { className: NS + '-c-alert err' }, err) : null,
+            h(
+              CCard,
+              { style: cardStyle },
+              h(CCardHead, {
+                title: '每日简报',
+                count: data ? data.day : '读取中…',
+                right: h(
+                  'div',
+                  { style: { display: 'flex', gap: 8, alignItems: 'center' } },
+                  h('input', {
+                    type: 'date',
+                    className: NS + '-c-input',
+                    value: day,
+                    onChange: (e) => setDay(e.target.value),
+                  }),
+                  data?.day ? h(CBtn, { size: 'sm', onClick: () => onViewDay && onViewDay(data.day) }, '查看这一天的运行 →') : null,
+                  h(CBtn, { size: 'sm', onClick: () => { if (data) { const blob = new Blob([data.markdown], { type: 'text/markdown' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = data.day + '.md'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 800); } } }, '导出 .md'),
+                ),
+              }),
+              h(
+                'div',
+                { className: NS + '-c-card-body' },
+                data
+                  ? h(
+                      'div',
+                      { style: { display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 12 } },
+                      h('div', { className: NS + '-c-brief-stat' }, h('span', null, '运行次数'), h('b', null, data.totals.runs + ' 次'), h('small', null, data.totals.ok + ' 成功 / ' + data.totals.failed + ' 失败')),
+                      h('div', { className: NS + '-c-brief-stat' }, h('span', null, '已计价花费'), h('b', null, '¥' + Number(data.totals.costCny).toFixed(4)), h('small', null, data.totals.unknownRuns ? '另 ' + data.totals.unknownRuns + ' 次未知，不计' : '全部有价格')),
+                      h('div', { className: NS + '-c-brief-stat' }, h('span', null, '需要你处理'), h('b', null, data.totals.needHuman + ' 条'), h('small', null, '巡检没有停')),
+                      h('div', { className: NS + '-c-brief-stat' }, h('span', null, '归档'), h('b', { style: { fontSize: 12, fontWeight: 500, wordBreak: 'break-all' } }, data.archivePath || '—'), h('small', null, '本地 Markdown')),
+                    )
+                  : h('div', { className: NS + '-c-empty' }, h('p', null, '正在生成本地简报…')),
+              ),
+            ),
+            data
+              ? h(
+                  'div',
+                  { style: { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: 14, alignItems: 'stretch' } },
+                  h(
+                    CCard,
+                    { style: cardStyle },
+                    h(CCardHead, { title: '需要你处理', count: data.items.length + ' 条' }),
+                    h(
+                      'div',
+                      { className: NS + '-c-card-body', style: { flex: 1 } },
+                      data.items.length
+                        ? data.items.map((it) =>
+                            h('div', { key: it.runId, className: NS + '-c-brief-item' },
+                              h('b', null, it.botName),
+                              h('span', null, it.message),
+                            ),
+                          )
+                        : h('div', { className: NS + '-c-empty', style: { height: '100%', minHeight: 96 } }, h('p', null, '这一天没有需要你处理的事。'), h('p', { style: { fontSize: 11 } }, '没有异常也保留各 Bot 的一句话结论。')),
+                    ),
+                  ),
+                  h(
+                    CCard,
+                    { style: cardStyle },
+                    h(CCardHead, { title: '各 Bot 一句话', count: data.bots.length + ' 个' }),
+                    h(
+                      'div',
+                      { className: NS + '-c-card-body', style: { flex: 1 } },
+                      data.bots.length
+                        ? data.bots.map((b) =>
+                            h('div', { key: b.botId, className: NS + '-c-brief-line' },
+                              h('div', { className: NS + '-c-brief-bot' }, b.bot, h('span', { className: 'num' }, b.runs + ' 次 · ¥' + Number(b.costCny).toFixed(4))),
+                              h('div', { className: NS + '-c-brief-say' }, b.summary || '本轮没有产出摘要。'),
+                            ),
+                          )
+                        : h('div', { className: NS + '-c-empty' }, h('p', null, '这一天没有 Bot 运行。')),
+                    ),
+                  ),
+                )
+              : null,
+            data?.recent?.length
+              ? h(CCard, { style: cardStyle },
+                  h(CCardHead, { title: '归档', count: '最近 ' + data.recent.length + ' 天 · 本地 Markdown' }),
+                  h('div', { className: NS + '-c-card-body tight' },
+                    h('div', { className: NS + '-c-note ok', style: { marginBottom: 8 } }, '归档路径：' + (data.archivePath || '~/.dsh/bot/reports/YYYY-MM/YYYY-MM-DD.md') + '。每一天一份 Markdown，按需导出。'),
+                    ...data.recent.map((d) => h('button', {
+                      key: d.day,
+                      type: 'button',
+                      className: NS + '-c-rule',
+                      style: { width: '100%', border: 'none', background: d.day === data.day ? 'color-mix(in srgb, ' + BRAND + ' 8%, transparent)' : 'transparent', cursor: 'pointer', fontFamily: 'inherit', textAlign: 'left' },
+                      onClick: () => setDay(d.day),
+                    },
+                      h('span', null, d.day + (d.day === data.day ? ' · 当前' : '')),
+                      h('span', { className: 'num' }, d.runs + ' 次 · ' + (d.needHuman ? d.needHuman + ' 待办' : '无待办') + ' · ¥' + Number(d.costCny).toFixed(4)),
+                    )),
+                  ),
+                )
+              : null,
+          );
+        }
+
+
+        // ============================================================
+        // v0.4.0 · D2 CUA 受控接入卡（默认关闭；仅手动；快照不回滚外部操作）
+        // ============================================================
+        function CuaCardV04({ bot, detail, busy, onChanged }) {
+          const [cfg, setCfg] = React.useState(null);
+          const [confirmOn, setConfirmOn] = React.useState(false);
+          const [err, setErr] = React.useState('');
+          const load = React.useCallback(async () => {
+            try { const j = await cget('/config'); if (j?.ok) setCfg(j.value); } catch { /* 读不到就按未探测处理 */ }
+          }, []);
+          React.useEffect(() => { void load(); }, [load]);
+          const on = bot.capabilities?.allowComputerUse === true;
+          const visible = !!cfg?.cua?.visibleToBot;
+          const allowed = Array.isArray(bot.capabilities?.allowedTools) ? bot.capabilities.allowedTools : [];
+          const exact = allowed.includes('cua');
+          const setCua = async (next) => {
+            setErr('');
+            const base = allowed.length ? allowed.slice() : ['read', 'glob', 'grep', 'web_fetch', 'web_search', 'http_get'];
+            const tools = next ? (base.includes('cua') ? base : [...base, 'cua']) : base.filter((x) => x !== 'cua');
+            const j = await cpost('/bot/update', { botId: bot.id, allowComputerUse: !!next, allowedTools: tools });
+            if (!j?.ok) { setErr(j?.message || '保存失败'); return; }
+            setConfirmOn(false);
+            if (onChanged) onChanged();
+          };
+          return h(
+            CCard,
+            null,
+            h(CCardHead, {
+              title: '电脑操作 · CUA',
+              right: h(CPill, { tone: on ? 'warn' : 'muted' }, on ? '已开启（仅手动）' : '默认关闭'),
+            }),
+            h(
+              'div',
+              { className: NS + '-c-card-body' },
+              h('div', { className: NS + '-c-note warn' },
+                'rc.3 的 CUA 不是普通全局工具：原始 cua 只注册在匹配 agentPreset=「ptc」的 Agent 作用域；当前 Bot 没有宿主托管 Agent 会话时，宿主不会向它暴露 CUA。',
+              ),
+              h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginTop: 10 } },
+                h('div', { className: NS + '-c-kv' }, h('span', null, '宿主是否向 Bot 暴露'), h('b', null, visible ? '已暴露' : '未暴露（需 Gate 0 托管桥）')),
+                h('div', { className: NS + '-c-kv' }, h('span', null, 'Bot 本地授权'), h('b', null, on ? '开启' : '关闭')),
+                h('div', { className: NS + '-c-kv' }, h('span', null, '白名单精确包含 cua'), h('b', null, exact ? '是' : '否')),
+                h('div', { className: NS + '-c-kv' }, h('span', null, '回滚边界'), h('b', null, '快照不能回滚外部操作')),
+              ),
+              h('div', { style: { marginTop: 10, fontSize: 11, lineHeight: '18px', color: 'var(--dsw-alias-label-tertiary)' } },
+                'v0.4 v1 仅支持手动真实运行 + 原始 cua；不接 cua_run_code、不做定时 CUA；dry-run 永不调用；宿主授权拒绝 / 超时 / 停止后不自动重试。',
+              ),
+              err ? h('div', { style: { marginTop: 8, fontSize: 12, color: 'var(--dsw-alias-state-error-primary)' } }, err) : null,
+              on
+                ? h('div', { style: { display: 'flex', gap: 8, marginTop: 10 } },
+                    h(CBtn, { size: 'sm', kind: 'danger', disabled: busy, onClick: () => setCua(false) }, '撤销 CUA 授权'),
+                  )
+                : confirmOn
+                  ? h('div', { className: NS + '-c-note err', style: { marginTop: 10 } },
+                      h('div', null, 'CUA 会操作工作区以外的真实应用，工作区快照无法回滚。开启后仍由宿主逐次询问应用 / 系统输入授权。'),
+                      h('div', { style: { display: 'flex', gap: 8, marginTop: 8 } },
+                        h(CBtn, { size: 'sm', kind: 'primary', disabled: busy, onClick: () => setCua(true) }, '我已知晓，开启'),
+                        h(CBtn, { size: 'sm', onClick: () => setConfirmOn(false) }, '取消'),
+                      ),
+                    )
+                  : h('div', { style: { display: 'flex', gap: 8, marginTop: 10 } },
+                      h(CBtn, { size: 'sm', disabled: busy, onClick: () => setConfirmOn(true) }, '开启电脑操作…'),
+                    ),
+            ),
+          );
+        }
+
+        // ============================================================
+        // v0.4.0 · 高级配置（B1 trustedHosts / B2 副作用 / B3 价格 / D2 CUA Gate）
+        // ============================================================
+        const SUGGEST_EFFECT = {
+          read: 'none', glob: 'none', grep: 'none', web_fetch: 'none', web_search: 'none',
+          http_get: 'none', write: 'local', edit: 'local', bash: 'local', pwsh: 'local',
+        };
+        function suggestEffect(name) { return SUGGEST_EFFECT[name] ?? 'external'; }
+
+        const TOOL_HINTS = {
+          load_workspace_dependencies: '读取工作区依赖与运行时环境信息',
+          timeline_tree: '查看或建立任务计划树',
+          timeline_tasks: '批量更新时间线任务',
+          timeline_pull: '领取下一个应做任务',
+          timeline_read: '读取计划、任务或讨论',
+          timeline_reply: '回复任务讨论',
+          team_task_create: '创建团队任务',
+          team_task_list: '列出团队任务',
+          team_task_get: '读取团队任务详情',
+          team_task_update: '更新团队任务',
+        };
+        function toolHint(name) {
+          if (TOOL_HINTS[name]) return TOOL_HINTS[name];
+          const e = SUGGEST_EFFECT[name];
+          return e === 'none' ? '只读 / 查询类工具' : e === 'local' ? '可能修改工作区或执行命令，需确认' : '用途未单独登记——默认按 external（对外）拦截';
+        }
+
+        function ConfigAdvancedV04({ busy }) {
+          const [cfg, setCfg] = React.useState(null);
+          const [open, setOpen] = React.useState(false);
+          const [showAllTools, setShowAllTools] = React.useState(false);
+          const [host, setHost] = React.useState('');
+          const [pendingHost, setPendingHost] = React.useState('');
+          const [err, setErr] = React.useState('');
+          const [notice, setNotice] = React.useState('');
+          const [priceKey, setPriceKey] = React.useState('');
+          const [price, setPrice] = React.useState({ inHit: '', inMiss: '', out: '' });
+          const [freeInput, setFreeInput] = React.useState('');
+          const load = React.useCallback(async () => {
+            try {
+              const j = await cget('/config');
+              if (j?.ok && j.value) {
+                setCfg(j.value);
+                setFreeInput((Array.isArray(j.value.freeModels) ? j.value.freeModels : []).join(', '));
+              } else setErr(j?.message || '读取失败');
+            } catch (e) { setErr(String(e?.message ?? e)); }
+          }, []);
+          React.useEffect(() => { void load(); }, [load]);
+          const save = async (patch) => {
+            setErr(''); setNotice('');
+            const j = await cpost('/config', { confirm: true, ...patch });
+            if (!j?.ok) { setErr(j?.message || '保存失败'); return false; }
+            setNotice('已保存到 ~/.dsh/bot/plugin-config.json');
+            await load();
+            return true;
+          };
+          const addHost = async () => {
+            const v = host.trim().toLowerCase();
+            if (!v) return;
+            if (pendingHost !== v) { setPendingHost(v); return; }
+            const next = [...new Set([...(cfg?.trustedHosts ?? []), v])];
+            if (await save({ trustedHosts: next })) { setHost(''); setPendingHost(''); }
+          };
+          const removeHost = async (v) => {
+            const next = (cfg?.trustedHosts ?? []).filter((x) => x !== v);
+            await save({ trustedHosts: next });
+          };
+          const setEffect = async (name, effect) => {
+            await save({ toolSideEffects: { [name]: effect } });
+          };
+          const savePrice = async () => {
+            const nums = [price.inHit, price.inMiss, price.out].map(Number);
+            if (!priceKey.trim() || nums.some((n) => !Number.isFinite(n) || n < 0)) { setErr('价格需要 key 与三个非负数字'); return; }
+            const key = priceKey.trim();
+            if (await save({ pricing: { [key]: { inHit: nums[0], inMiss: nums[1], out: nums[2] } } })) { setPriceKey(''); setPrice({ inHit: '', inMiss: '', out: '' }); }
+          };
+          const saveFree = async () => {
+            const list = freeInput.split(/[,\n]+/).map((x) => x.trim()).filter(Boolean);
+            await save({ freeModels: list });
+          };
+          const tools = cfg?.hostTools ?? [];
+          const unreg = tools.filter((t) => !t.registered && !['cua', 'cua_run_code'].includes(t.name));
+          const shownTools = showAllTools ? tools : unreg;
+          const unknownPrices = Array.isArray(cfg?.unknownPrices) ? cfg.unknownPrices : [];
+          const configuredPricing = cfg?.pricing ?? {};
+          const gateBox = (tag, title, desc, tone) => h('div', {
+            style: { border: '1px solid var(--dsw-alias-border-l1, rgba(255,255,255,.1))', borderRadius: 8, padding: '10px 12px', background: 'var(--dsw-alias-bg-layer-2, transparent)', minWidth: 0 },
+          },
+            h('div', { style: { fontSize: 10, color: 'var(--dsw-alias-label-tertiary)', marginBottom: 2 } }, tag),
+            h('div', { style: { fontSize: 12, fontWeight: 600, color: tone === 'warn' ? 'var(--dsw-alias-state-warn-primary)' : 'var(--dsw-alias-label-primary)', lineHeight: '18px' } }, title),
+            h('div', { style: { fontSize: 11, color: 'var(--dsw-alias-label-secondary)', lineHeight: '17px', marginTop: 2 } }, desc),
+          );
+          const head = h(CCardHead, {
+            title: '高级',
+            count: '配置频率极低 · 可能放开权限，默认收起',
+            right: h(CBtn, { size: 'sm', onClick: () => setOpen((v) => !v), 'aria-expanded': open ? 'true' : 'false' }, open ? '收起高级' : '展开高级'),
+          });
+          if (!open) {
+            return h(CCard, null, head,
+              h('div', { className: NS + '-c-card-body', style: { paddingTop: 8 } },
+                h('div', { style: { fontSize: 12, color: 'var(--dsw-alias-label-tertiary)', lineHeight: '19px' } },
+                  '面板远程可用 · 工具副作用 · 模型价格与免费名单 · 电脑操作 CUA Gate 0',
+                ),
+                h('div', { style: { fontSize: 11, color: 'var(--dsw-alias-label-tertiary)', marginTop: 4 } },
+                  '写入本地覆盖层 ~/.dsh/bot/plugin-config.json，不改宿主的 cordis.patch.yml。' +
+                  (unreg.length ? ' 当前 ' + unreg.length + ' 个工具待登记。' : ''),
+                ),
+              ),
+            );
+          }
+          return h(
+            CCard,
+            null,
+            head,
+            h(
+              'div',
+              { className: NS + '-c-card-body' },
+              err ? h('div', { style: { fontSize: 12, color: 'var(--dsw-alias-state-error-primary)', marginBottom: 8 } }, err) : null,
+              notice ? h('div', { style: { fontSize: 12, color: 'var(--dsw-alias-state-success-primary)', marginBottom: 8 } }, notice) : null,
+              !cfg ? h('div', { className: NS + '-c-empty' }, h('p', null, '正在读取高级配置…')) : [
+              // B1
+              h('div', { className: NS + '-c-adv-sec' },
+                h('div', { className: NS + '-c-adv-title' }, '面板远程可用（trustedHosts）'),
+                h('div', { className: NS + '-c-note ok' }, '当前：', (cfg?.trustedHosts ?? []).length ? (cfg.trustedHosts.join(', ')) : '仅本机 localhost / 127.0.0.1 / [::1]；反代域名访问面板会 403（安全默认）'),
+                (cfg?.trustedHosts ?? []).length
+                  ? h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 6 } },
+                      ...cfg.trustedHosts.map((v) => h('span', { key: v, className: NS + '-c-chip' }, v, h('button', { type: 'button', onClick: () => void removeHost(v), style: { marginLeft: 6, border: 0, background: 'transparent', color: 'inherit', cursor: 'pointer' } }, '×'))),
+                    )
+                  : null,
+                h('div', { style: { display: 'flex', gap: 8, marginTop: 8 } },
+                  h('input', { className: NS + '-c-input', style: { width: 220 }, placeholder: '面板域名，例如 bot.example.com', value: host, onChange: (e) => setHost(e.target.value) }),
+                  h(CBtn, { size: 'sm', kind: pendingHost === host.trim().toLowerCase() && host.trim() ? 'primary' : undefined, disabled: busy || !host.trim(), onClick: () => void addHost() }, pendingHost === host.trim().toLowerCase() && host.trim() ? '确认放开写权限？' : '添加域名'),
+                ),
+                h('div', { style: { fontSize: 11, color: 'var(--dsw-alias-label-tertiary)', marginTop: 6 } }, '需点两次确认；打开后要求同源，写操作必须带 X-DSH-Bot: 1。'),
+              ),
+              // B2
+              h('div', { className: NS + '-c-adv-sec' },
+                h('div', { className: NS + '-c-adv-title' }, '工具副作用（演习是否拦截）'),
+                h('div', { className: NS + '-c-note' }, '内置登记 25 个插件工具与宿主只读工具；未登记的工具一律按 external 拦截。CUA 固定 external，不能在这里降级。'),
+                h('div', { className: NS + '-c-note ok' }, '宿主当前暴露 ' + tools.length + ' 个工具；已登记 ' + (cfg?.registeredCount ?? 0) + ' 个，待登记 ' + (cfg?.unregisteredCount ?? 0) + ' 个。'),
+                h('div', { style: { display: 'flex', gap: 8, marginTop: 8, alignItems: 'center', flexWrap: 'wrap' } },
+                  unreg.length ? h(CBtn, { size: 'sm', disabled: busy, onClick: () => void save({ toolSideEffects: Object.fromEntries(unreg.map((t) => [t.name, suggestEffect(t.name)])) }) }, '一键登记 ' + unreg.length + ' 个（按建议值）') : null,
+                  h(CBtn, { size: 'sm', disabled: busy || !tools.length, onClick: () => setShowAllTools((v) => !v) }, showAllTools ? '只看待登记 ' + unreg.length + ' 个' : '显示全部 ' + tools.length + ' 个'),
+                  h('span', { className: NS + '-c-note', style: { marginTop: 0, flex: 1 } }, showAllTools ? '全部工具（含已登记）；当前的含义按高亮标注。' : '默认只列待登记工具；只读工具标 none 放行，写/命令标 local，对外仍拦截。'),
+                ),
+                shownTools.length
+                  ? h('div', { style: { marginTop: 6 } }, shownTools.map((t) => {
+                      const isCua = t.name === 'cua' || t.name === 'cua_run_code';
+                      const current = isCua ? 'external' : ((cfg.toolSideEffects ?? {})[t.name] ?? (t.registered ? t.effect : undefined));
+                      return h('div', { key: t.name, style: { display: 'flex', gap: 10, alignItems: 'flex-start', padding: '7px 0', borderTop: '0.5px solid var(--dsw-alias-border-l1, rgba(255,255,255,.08))' } },
+                        h('div', { style: { flex: 1, minWidth: 160 } },
+                          h('div', { style: { display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' } },
+                            h('span', { className: 'mono', style: { fontFamily: 'ui-monospace, monospace', fontSize: 12, color: 'var(--dsw-alias-label-primary)' } }, t.name),
+                            h(CPill, { tone: t.registered ? 'ok' : 'warn' }, isCua ? '固定 external' : t.registered ? '已登记 · ' + t.effect : '待登记 · 未登记全拦'),
+                          ),
+                          h('div', { style: { fontSize: 11, color: 'var(--dsw-alias-label-tertiary)', lineHeight: '17px', marginTop: 2 } }, toolHint(t.name)),
+                        ),
+                        h('span', { style: { display: 'flex', gap: 4, flex: 'none' } },
+                          ...['none', 'local', 'external'].map((v) => h('button', {
+                            key: v, type: 'button', disabled: busy || isCua,
+                            className: NS + '-c-seg' + (current === v ? ' on' : ''),
+                            title: v === 'none' ? '只读：演习放行' : v === 'local' ? '本地写：演习先预览' : '对外：演习拦截',
+                            onClick: () => void setEffect(t.name, v),
+                          }, v === 'none' ? '只读' : v === 'local' ? '本地' : '对外')),
+                        ),
+                      );
+                    }))
+                  : h('div', { className: NS + '-c-note ok', style: { marginTop: 6 } }, '全部已登记。'),
+              ),
+              // B3
+              h('div', { className: NS + '-c-adv-sec' },
+                h('div', { className: NS + '-c-adv-title' }, '模型价格与免费名单'),
+                h('div', { className: NS + '-c-note' }, '未知价格默认「告警不熔断」：面板持续标注「费用未知，限额不生效」，绝不显示成 ¥0。'),
+                h('div', { style: { display: 'flex', gap: 6, marginTop: 8, alignItems: 'center', flexWrap: 'wrap' } },
+                  h(CBtn, { size: 'sm', kind: (cfg?.unknownPricePolicy ?? 'warn') === 'warn' ? 'primary' : undefined, disabled: busy, onClick: () => void save({ unknownPricePolicy: 'warn' }) }, '策略 Y · 告警（不熔断）'),
+                  h(CBtn, { size: 'sm', kind: cfg?.unknownPricePolicy === 'estimate' ? 'primary' : undefined, disabled: busy, onClick: () => void save({ unknownPricePolicy: 'estimate' }) }, '策略 X · 保守（估算后熔断）'),
+                  h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-label-tertiary)', marginLeft: 'auto' } }, '当前：' + ((cfg?.unknownPricePolicy ?? 'warn') === 'warn' ? 'Y · 告警' : 'X · 保守')),
+                ),
+                h('div', { style: { marginTop: 8, fontSize: 11, color: 'var(--dsw-alias-label-secondary)' } }, '近 500 次运行里未匹配到价格的模型（' + unknownPrices.length + ' 个）'),
+                unknownPrices.length
+                  ? h('div', { style: { marginTop: 4 } }, unknownPrices.map((u) => h('div', { key: u.key, style: { display: 'flex', gap: 8, alignItems: 'center', padding: '7px 0', borderTop: '0.5px solid var(--dsw-alias-border-l1, rgba(255,255,255,.08))', flexWrap: 'wrap' } },
+                      h('span', { className: 'mono', style: { flex: '1 1 200px', minWidth: 0, fontFamily: 'ui-monospace, monospace', fontSize: 12, color: 'var(--dsw-alias-label-primary)', overflowWrap: 'anywhere' } }, u.key),
+                      h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-label-secondary)' } }, u.seen + ' 次' + (u.lastSeen ? ' · 最近 ' + cWhen(u.lastSeen) : '')),
+                      h(CPill, { tone: configuredPricing[u.key] ? 'ok' : 'warn' }, configuredPricing[u.key] ? '已配置价格' : '费用未知 · 限额不生效'),
+                      h(CBtn, { size: 'sm', disabled: busy, onClick: () => { setPriceKey(u.key); const p = configuredPricing[u.key]; setPrice(p ? { inHit: String(p.inHit), inMiss: String(p.inMiss), out: String(p.out) } : { inHit: '', inMiss: '', out: '' }); } }, configuredPricing[u.key] ? '修改价格' : '填价格'),
+                    )))
+                  : h('div', { className: NS + '-c-note', style: { marginTop: 4 } }, '没有未匹配价格的运行。'),
+                h('div', { style: { display: 'flex', gap: 6, marginTop: 8, flexWrap: 'wrap' } },
+                  h('input', { className: NS + '-c-input', style: { width: 200 }, placeholder: 'provider/model', value: priceKey, onChange: (e) => setPriceKey(e.target.value) }),
+                  h('input', { className: NS + '-c-input', style: { width: 92 }, placeholder: '命中/百万', value: price.inHit, onChange: (e) => setPrice({ ...price, inHit: e.target.value }) }),
+                  h('input', { className: NS + '-c-input', style: { width: 92 }, placeholder: '未命中/百万', value: price.inMiss, onChange: (e) => setPrice({ ...price, inMiss: e.target.value }) }),
+                  h('input', { className: NS + '-c-input', style: { width: 92 }, placeholder: '输出/百万', value: price.out, onChange: (e) => setPrice({ ...price, out: e.target.value }) }),
+                  h(CBtn, { size: 'sm', disabled: busy, onClick: () => void savePrice() }, '保存价格'),
+                ),
+                Object.keys(configuredPricing).length
+                  ? h('div', { className: NS + '-c-note ok', style: { marginTop: 6 } }, '已配置自定义价格：', Object.keys(configuredPricing).map((k) => k + '（命中 ' + configuredPricing[k].inHit + ' / 未命中 ' + configuredPricing[k].inMiss + ' / 输出 ' + configuredPricing[k].out + '，¥/百万 token）').join('；'))
+                  : null,
+                h('div', { style: { display: 'flex', gap: 6, marginTop: 10, flexWrap: 'wrap', alignItems: 'center' } },
+                  h('input', { className: NS + '-c-input', style: { flex: '1 1 260px', minWidth: 180 }, placeholder: '免费模型通配符，逗号分隔，例如 acme/*, local/free', value: freeInput, onChange: (e) => setFreeInput(e.target.value) }),
+                  h(CBtn, { size: 'sm', disabled: busy, onClick: () => void saveFree() }, '保存免费名单'),
+                ),
+                h('div', { style: { fontSize: 11, color: 'var(--dsw-alias-label-tertiary)', marginTop: 4 } }, '免费名单支持 provider/model 与 * 通配（如 acme/*）；免费模型计为 ¥0 但不占用限额。留空保存即清空。'),
+              ),
+              // D2
+              h('div', { className: NS + '-c-adv-sec' },
+                h('div', { className: NS + '-c-adv-title' }, '电脑操作 · CUA Gate 0'),
+                h('div', { className: NS + '-c-note warn' }, '托管 Agent/Session 桥：' + (cfg?.cua?.visibleToBot ? '宿主已向 Bot 暴露 CUA 工具（仍需验证授权卡是否可达）' : '未暴露 —— 当前 agentless Bot 调用 CUA 会 ToolContextUnavailableError；Gate 0 未通过前不宣称可用。')),
+                h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 8, marginTop: 8 } },
+                  gateBox('Gate 0 · A', '用户可见的托管 Agent / Session 桥', cfg?.cua?.visibleToBot ? '已暴露：仍需验证授权卡在哪可答、未开会话行为与生命周期。' : '未暴露 / 未验证：不能用 getAll() 推断可用。', cfg?.cua?.visibleToBot ? 'ok' : 'warn'),
+                  gateBox('Gate 0 · B', '取消、清理与桌面互斥', '未验证 / 未实现：没有 per-run 取消贯穿到宿主 CUA，桌面互斥也未接。', 'warn'),
+                  gateBox('Gate 0 · C', '多模态结果 + 脱敏', '未验证 / 未适配：当前工具结果按纯文本处理，不存输入文本与原始截图。', 'warn'),
+                ),
+                h('div', { style: { fontSize: 11, lineHeight: '18px', color: 'var(--dsw-alias-label-tertiary)', marginTop: 8 } },
+                  '三项通过前不开放 CUA。v0.4 v1 范围：只接原始 cua、仅手动真实运行、用户在场；不接 cua_run_code；不做定时 CUA；dry-run 永不调用；授权拒绝 / 超时 / 停止后不自动重试。',
+                ),
+              ),
+              ],
+            ),
+          );
+        }
+
+        // ============================================================
+        // P1 · 诊断页的 CUA 能力 Gate 0 卡（不写入四层自检）
+        // ============================================================
+        function CuaGateCardV04() {
+          const [cfg, setCfg] = React.useState(null);
+          const [failed, setFailed] = React.useState(false);
+          React.useEffect(() => {
+            (async () => {
+              try { const j = await cget('/config'); if (j?.ok) setCfg(j.value); else setFailed(true); } catch { setFailed(true); }
+            })();
+          }, []);
+          const visible = !!cfg?.cua?.visibleToBot;
+          const pillTone = cfg == null ? 'muted' : visible ? 'warn' : 'muted';
+          const pillText = cfg == null ? (failed ? '读取失败 · 未探测' : '未探测') : visible ? '宿主已暴露 · 其余 Gate 未验证' : '未暴露 · Gate 0 未通过';
+          const item = (tag, title, desc, tone) => h('div', {
+            style: { border: '1px solid var(--dsw-alias-border-l1, rgba(255,255,255,.1))', borderRadius: 8, padding: '10px 12px', background: 'var(--dsw-alias-bg-layer-2, transparent)', minWidth: 0 },
+          },
+            h('div', { style: { fontSize: 10, color: 'var(--dsw-alias-label-tertiary)', marginBottom: 2 } }, tag),
+            h('div', { style: { fontSize: 12, fontWeight: 600, lineHeight: '18px', color: tone === 'warn' ? 'var(--dsw-alias-state-warn-primary)' : 'var(--dsw-alias-label-primary)' } }, title),
+            h('div', { style: { fontSize: 11, lineHeight: '17px', color: 'var(--dsw-alias-label-secondary)', marginTop: 2 } }, desc),
+          );
+          return h(CCard, null,
+            h(CCardHead, {
+              title: 'CUA 能力 · Gate 0',
+              count: '不写入既有四层自检',
+              right: h(CPill, { tone: pillTone }, pillText),
+            }),
+            h('div', { className: NS + '-c-card-body' },
+              h('div', { style: { fontSize: 12, lineHeight: '20px', color: 'var(--dsw-alias-label-secondary)', marginBottom: 8 } },
+                '当前未接入真实 CUA。原始 cua 只在匹配 agentPreset=ptc 的 Agent 作用域注册；无 Agent 的 Bot 调用会 ToolContextUnavailableError。以下三项通过前不把 CUA 写成可用：',
+              ),
+              h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 8 } },
+                item('A', '用户可见的托管 Agent / Session 桥', visible ? '宿主当前已暴露 CUA 工具；仍需验证授权卡可达与会话生命周期。' : '未暴露 / 未验证：不能用 getAll() 推断可用。', visible ? 'ok' : 'warn'),
+                item('B', '取消、清理与桌面互斥', '未实现 / 未验证：没有 per-run signal 贯穿到宿主 CUA，也未做桌面互斥。', 'warn'),
+                item('C', '多模态结果 + 脱敏', '未适配 / 未验证：工具结果当前按纯文本处理；CUA v1 默认不存输入文本与原始截图。', 'warn'),
+              ),
+              h('div', { style: { fontSize: 11, lineHeight: '18px', color: 'var(--dsw-alias-label-tertiary)', marginTop: 8 } },
+                'v0.4 v1 只接原始 cua、仅手动真实运行、用户在场；不接 cua_run_code；不做定时 CUA；dry-run 永不调用；拒绝/超时/停止后不自动重试。',
+              ),
+            ),
+          );
+        }
+
+        // ============================================================
+        // v0.4.0 · A5 首跑漏斗（本地 JSONL）
+        // ============================================================
+        function FunnelCardV04() {
+          const [events, setEvents] = React.useState(null);
+          React.useEffect(() => {
+            (async () => { try { const j = await cget('/funnel'); setEvents(j?.ok ? j.value.events : []); } catch { setEvents([]); } })();
+          }, []);
+          const order = [['panel_opened', '打开面板'], ['template_selected', '选择模板'], ['bot_created', '创建 Bot'], ['first_dryrun', '第一次演习'], ['first_realrun', '第一次真实执行']];
+          const first = (ev) => (events ?? []).find((x) => x.ev === ev);
+          const done = (events ?? []).length > 0;
+          const start = first('panel_opened');
+          const dry = first('first_dryrun');
+          const over = !!(start && dry && Date.parse(dry.at) - Date.parse(start.at) > 60000);
+          return h(
+            CCard,
+            null,
+            h(CCardHead, { title: '首跑漏斗', count: '~/.dsh/bot/diagnostics/funnel.jsonl' }),
+            h(
+              'div',
+              { className: NS + '-c-card-body' },
+              done
+                ? h('div', null,
+                    h('div', { style: { display: 'grid', gap: 6 } },
+                      ...order.map(([ev, label]) => h('div', { key: ev, className: NS + '-c-rule' },
+                        h('span', null, label),
+                        h('span', { className: 'num' }, first(ev) ? cWhen(first(ev).at) : '未发生'),
+                      )),
+                    ),
+                    h('div', { className: NS + '-c-note ' + (over ? 'warn' : 'ok'), style: { marginTop: 8 } },
+                      start && dry ? '打开面板 → 第一次演习：' + ((Date.parse(dry.at) - Date.parse(start.at)) / 1000).toFixed(1) + ' 秒 · 验收线 60 秒' + (over ? '（未达标）' : '（达标）') : '还缺首跑事件；完成一次演习后这里会出现耗时。'),
+                  )
+                : h('div', { className: NS + '-c-empty' },
+                    h('p', null, '尚无首跑事件。'),
+                    h('p', { style: { fontSize: 11 } }, '这是 v0.4.0 的本地诊断能力：不上传、不联网、不收集内容；当前构建尚未产生该文件，属正常空态。'),
+                  ),
+            ),
+          );
+        }
+
+        // ============================================================
+        // v0.4.0 · A4 配方包（导入预览 / 导出下载）
+        // ============================================================
+        function usePackActions({ onDone }) {
+          const [preview, setPreview] = React.useState(null);
+          const [yaml, setYaml] = React.useState('');
+          const [err, setErr] = React.useState('');
+          const exportPack = async (bot) => {
+            setErr('');
+            try {
+              const j = await cget('/pack/export?botId=' + encodeURIComponent(bot.id));
+              if (!j?.ok) throw new Error(j?.message || '导出失败');
+              const blob = new Blob([j.value.yaml], { type: 'text/yaml;charset=utf-8' });
+              const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = j.value.fileName || 'bot.botpack.yaml'; a.click();
+              setTimeout(() => URL.revokeObjectURL(a.href), 800);
+            } catch (e) { setErr(String(e?.message ?? e)); }
+          };
+          const previewImport = async (text) => {
+            setErr(''); setYaml(text);
+            try {
+              const j = await cpost('/pack/import', { yaml: text });
+              if (!j?.ok) throw new Error(j?.message || '导入校验失败');
+              setPreview(j.value.preview);
+            } catch (e) { setErr(String(e?.message ?? e)); }
+          };
+          const confirmImport = async () => {
+            try {
+              const j = await cpost('/pack/import', { yaml, confirm: true });
+              if (!j?.ok) throw new Error(j?.message || '导入失败');
+              setPreview(null); setYaml('');
+              if (onDone) onDone(j.value);
+            } catch (e) { setErr(String(e?.message ?? e)); }
+          };
+          return { preview, setPreview, err, exportPack, previewImport, confirmImport };
+        }
+
+        // 首跑漏斗事件（每个浏览器会话只记一次；本地 JSONL，不上传）
+        const funnelOnce = (ev) => {
+          try {
+            const k = 'dshbot.funnel.' + ev;
+            if (sessionStorage.getItem(k)) return;
+            sessionStorage.setItem(k, '1');
+          } catch { /* 隐私模式没有 sessionStorage 时仍记录一次 */ }
+          void cpost('/funnel', { event: ev });
+        };
+
+        // ============================================================
+        // v0.4.0 · A4 配方包：导出与融合导入窗（P2 修复：先弹窗，再选文件）
+        // ============================================================
+        const PACK_SAMPLE_YAML = [
+          'kind: dsh-bot-pack',
+          'version: 1',
+          'bot:',
+          '  name: "示例 · 每日情报员"',
+          '  role: "每天早上整理一组公开信息并给出不超过 5 条要点"',
+          '  goal: "每天 08:00 汇总前一天关注主题的变化，列出需要我看的事项"',
+          '  cadence: "0 8 * * *"',
+          '  goalType: "standing"',
+          '  budget:',
+          '    dailyCny: 1',
+          '    monthlyCny: 10',
+          '    onExceed: "stop"',
+          '  model:',
+          '    provider: "deepseek-account"',
+          '    model: "deepseek-flash"',
+          '    reasoningEffort: "high"',
+          '  systemPromptExtra: "只汇总可验证的公开来源；不确定的内容明确标注。"',
+          '# 以下注入字段用于验证白名单会被清理：',
+          'botId: "bot_should_not_be_imported"',
+          'runs:',
+          '  - fake',
+          'memory: []',
+          'owner: "someone"',
+        ].join('\n');
+
+        function PackImportButtonV04({ label, style }) {
+          const pack = usePackActions({ onDone: () => { window.location.reload(); } });
+          const [open, setOpen] = React.useState(false);
+          const [localErr, setLocalErr] = React.useState('');
+          const [reading, setReading] = React.useState(false);
+          const fileRef = React.useRef(null);
+          const close = () => {
+            if (reading) return;
+            setOpen(false); setLocalErr(''); pack.setPreview(null);
+          };
+          const openDialog = () => {
+            setOpen(true); setLocalErr(''); pack.setPreview(null);
+          };
+          const handleFiles = async (files) => {
+            const f = files && files[0];
+            if (!f) return;
+            setLocalErr('');
+            if (f.size > 400000) { setLocalErr('文件超过 400KB，未读取。请缩小配方后再试。'); return; }
+            setReading(true);
+            try {
+              const text = await new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = () => resolve(String(reader.result || ''));
+                reader.onerror = () => reject(new Error('文件读取失败'));
+                reader.readAsText(f);
+              });
+              if (text.length > 400000) { setLocalErr('文件超过 400KB，未读取。请缩小配方后再试。'); return; }
+              await pack.previewImport(text);
+            } catch (e) {
+              setLocalErr(String(e?.message ?? e));
+            } finally {
+              setReading(false);
+            }
+          };
+          const chooseFile = () => {
+            setLocalErr('');
+            if (pack.preview) pack.setPreview(null);
+            if (fileRef.current) fileRef.current.click();
+          };
+          const useSample = async () => {
+            setLocalErr('');
+            setReading(true);
+            try { await pack.previewImport(PACK_SAMPLE_YAML); }
+            finally { setReading(false); }
+          };
+          const errText = localErr || pack.err;
+          const preview = pack.preview;
+          const xBtn = (fn) => h('button', {
+            type: 'button', onClick: fn, disabled: reading, title: '关闭（Esc）', 'aria-label': '关闭导入配方',
+            style: { marginLeft: 'auto', border: 0, background: 'transparent', color: 'var(--c-l3)', fontSize: 22, lineHeight: 1, cursor: 'pointer', padding: '2px 4px' },
+          }, '✕');
+          const footBtn = (kind, onClick, text, disabled) => h(CBtn, { size: 'sm', kind, onClick, disabled }, text);
+          const modal = open ? h('div', {
+            className: NS + '-c-modal',
+            onMouseDown: (e) => { if (e.target === e.currentTarget) close(); },
+          },
+            h('div', {
+              role: 'dialog', 'aria-modal': 'true', 'aria-label': '导入配方',
+              style: { width: 'min(820px, 94vw)', maxHeight: '88vh', overflow: 'auto', background: 'var(--dsw-alias-bg-layer-2)', border: '1px solid var(--c-stroke)', borderRadius: 'var(--c-r-lg)', boxShadow: 'var(--dsw-shadow-lv3, none)', color: 'var(--c-l1)', fontFamily: 'var(--dsw-font-family)' },
+            },
+              h('div', { style: { display: 'flex', alignItems: 'center', gap: 10, padding: '18px 22px 14px', borderBottom: '1px solid var(--c-stroke)' } },
+                h('span', { style: { fontSize: 19, fontWeight: 600, lineHeight: '26px' } }, '导入配方'),
+                h(CPill, { tone: 'brand' }, 'A4 · v0.4.0'),
+                xBtn(close),
+              ),
+              h('div', { style: { padding: '18px 22px 8px' } },
+                h('div', { style: { fontSize: 12, color: 'var(--c-l3)', marginBottom: 10 } }, preview ? '① 选择文件 → ' : '① 选择文件 → ② 预览字段 → ③ 创建'),
+                h('input', {
+                  ref: fileRef, type: 'file', accept: '.yaml,.yml,.botpack', style: { display: 'none' },
+                  onChange: (e) => { void handleFiles(e.target.files); e.target.value = ''; },
+                }),
+                !preview ? h('div', null,
+                  h('div', {
+                    role: 'button', tabIndex: 0,
+                    onClick: chooseFile,
+                    onKeyDown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); chooseFile(); } },
+                    onDragOver: (e) => { e.preventDefault(); },
+                    onDrop: (e) => { e.preventDefault(); void handleFiles(e.dataTransfer && e.dataTransfer.files); },
+                    style: { display: 'flex', alignItems: 'center', gap: 12, padding: '16px 18px', border: '1px solid var(--c-l2b)', borderRadius: 10, background: 'var(--c-layer1, transparent)', color: 'var(--c-l2)', fontSize: 14, lineHeight: '21px', cursor: 'pointer' },
+                  },
+                    h('span', { style: { fontSize: 22, lineHeight: 1, flex: 'none' } }, '⇧'),
+                    h('span', null, '拖入或选择一个 .botpack.yaml。文件是外部输入，只导入白名单字段。'),
+                  ),
+                  h('div', { style: { display: 'flex', alignItems: 'center', gap: 16, marginTop: 14, flexWrap: 'wrap' } },
+                    h(CBtn, { size: 'sm', kind: 'primary', onClick: chooseFile, disabled: reading, style: { height: 36, padding: '0 16px', fontSize: 14 } }, reading ? '正在读取…' : '选择文件…'),
+                    h('button', { type: 'button', onClick: () => void useSample(), disabled: reading, style: { border: 0, background: 'transparent', color: 'var(--c-l1)', fontSize: 14, cursor: reading ? 'default' : 'pointer', padding: '4px 0', fontFamily: 'inherit' } }, '用示例 .botpack.yaml'),
+                  ),
+                  h('div', { style: { fontSize: 12, lineHeight: '19px', color: 'var(--c-l3)', marginTop: 10 } }, '示例文件来自真机定义，并故意夹带 botId / runs / memory / owner，用来验证它们会被丢掉。'),
+                  errText ? h('div', { className: NS + '-c-note err', style: { marginTop: 10 } }, '导入失败：' + errText) : null,
+                  h('div', { style: { marginTop: 14, border: '1px solid color-mix(in srgb, var(--c-warn) 38%, transparent)', background: 'color-mix(in srgb, var(--c-warn) 8%, transparent)', borderRadius: 10, padding: '12px 16px', fontSize: 14, lineHeight: '21px', color: 'var(--c-l1)' } },
+                    h('span', { style: { color: 'var(--c-warn)', marginRight: 6 } }, '⚠'),
+                    '超限 budget 会被拒绝；导入后默认 ', h('b', null, 'dry-run: true'), '。确认创建才会写入真实 Bot；预览不会创建，也不会触发运行。',
+                  ),
+                ) : h('div', null,
+                  h('div', { className: NS + '-c-note ok', style: { marginTop: 0 } }, h('b', null, '预览通过 · 尚未创建'), '　请核对下面字段；白名单外的字段不会进入新 Bot。'),
+                  h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px 16px', marginTop: 12 } },
+                    ...[['名称', preview.name], ['节奏', preview.cadence || '不自动运行'], ['职责', preview.role], ['目标类型', preview.goalType === 'standing' ? '常驻守护' : '一次性'], ['目标', preview.goal || '（无）'], ['预算', '¥' + String(preview.budget.dailyCny) + ' / 日 · ¥' + String(preview.budget.monthlyCny) + ' / 月 · ' + (preview.budget.onExceed === 'downgrade' ? '超限降级' : '超限停止')], ['允许工具', (preview.allowedTools || []).length ? preview.allowedTools.join(', ') : '未限制'], ['CUA 授权', '恒为关闭（不随配方导入）']].map(([k, v], i) => h('div', { key: k + i, style: { gridColumn: (k === '职责' || k === '目标') ? '1 / -1' : undefined, minWidth: 0 } },
+                      h('div', { style: { fontSize: 11, color: 'var(--c-l3)', marginBottom: 2 } }, k),
+                      h('div', { style: { fontSize: 13, lineHeight: '20px', color: 'var(--c-l1)', overflowWrap: 'anywhere' } }, String(v)),
+                    )),
+                  ),
+                  (preview.ignoredKeys || []).length ? h('div', { className: NS + '-c-note warn', style: { marginTop: 12 } }, '已忽略字段：' + preview.ignoredKeys.join(', ') + '（含 CUA 授权，一律不导入）') : null,
+                  errText ? h('div', { className: NS + '-c-note err', style: { marginTop: 10 } }, '导入失败：' + errText) : null,
+                  h('div', { style: { marginTop: 12 } }, h(CBtn, { size: 'sm', onClick: chooseFile, disabled: reading }, '重新选择文件…')),
+                ),
+              ),
+              h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, padding: '14px 22px 18px', borderTop: '1px solid var(--c-stroke)', marginTop: 8 } },
+                h('span', { style: { fontSize: 12, color: 'var(--c-l3)' } }, preview ? '步骤 2 / 3 · 等待确认' : '步骤 1 / 3'),
+                h('span', { style: { flex: 1 } }),
+                footBtn('ghost', close, '取消', reading),
+                preview ? footBtn('primary', () => void pack.confirmImport(), '确认创建', reading) : null,
+              ),
+            ),
+          ) : null;
+          return h('span', { style: { display: 'inline-flex', alignItems: 'center' } },
+            h(CBtn, { size: 'sm', onClick: openDialog, style }, label || '导入配方'),
+            modal,
+          );
+        }
+
+        // ============================================================
+        // v0.4.0 · A4 配方包（当前 Bot 导出 / 导入）
+        // ============================================================
+        function PackCardV04({ bot }) {
+          const pack = usePackActions({ onDone: () => { window.location.reload(); } });
+          return h(
+            CCard,
+            null,
+            h(CCardHead, { title: '配方包（导入 / 导出）', count: '单文件 .botpack.yaml' }),
+            h(
+              'div',
+              { className: NS + '-c-card-body' },
+              h(CRow, { label: '导出这个 Bot', hint: '目标 / 节奏 / 预算 / 模型可分享；不包含运行历史、记忆、快照与 CUA 授权' },
+                h(CBtn, { size: 'sm', onClick: () => void pack.exportPack(bot) }, '导出配方'),
+              ),
+              h(CRow, { label: '导入配方', hint: '先打开融合导入窗，选择或拖入外部 .botpack.yaml → 预览字段 → 确认创建；CUA 授权恒为关闭' },
+                h(PackImportButtonV04, { label: '导入配方' }),
+              ),
+            ),
+          );
+        }
+
+        // ============================================================
+        // v0.4.0 · A1 新建 Bot（融合宽弹窗；真实创建：模型/职责/目标/节奏/预算）
+        // ============================================================
+        function nextCadenceHintV04(mode, hours, time, days) {
+          if (mode === 'none' || mode === 'custom') return '';
+          const now = new Date();
+          const pad = (n) => String(n).padStart(2, '0');
+          const dayWord = (date) => {
+            const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+            const target = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+            const diff = Math.round((target.getTime() - today.getTime()) / 86400000);
+            if (diff === 0) return '今天';
+            if (diff === 1) return '明天';
+            return (date.getMonth() + 1) + '-' + date.getDate() + ' 周' + ['日', '一', '二', '三', '四', '五', '六'][date.getDay()];
+          };
+          if (mode === 'hours') {
+            const n = Math.min(24, Math.max(1, Number(hours) || 1));
+            for (let i = 1; i <= 48; i++) {
+              const d = new Date(now.getTime() + i * 3600000);
+              d.setMinutes(0, 0, 0);
+              if (d.getHours() % n === 0) return dayWord(d) + ' ' + pad(d.getHours()) + ':00';
+            }
+            return '';
+          }
+          const parts = String(time || '09:00').split(':');
+          const hh = Math.min(23, Math.max(0, Number(parts[0]) || 0));
+          const mm = Math.min(59, Math.max(0, Number(parts[1]) || 0));
+          const wanted = Array.isArray(days) && days.length ? days : [1];
+          for (let i = 0; i <= 7; i++) {
+            const d = new Date(now);
+            d.setDate(now.getDate() + i);
+            d.setHours(hh, mm, 0, 0);
+            if (d <= now) continue;
+            if (mode === 'daily' || wanted.includes(d.getDay())) return dayWord(d) + ' ' + pad(hh) + ':' + pad(mm);
+          }
+          return '';
+        }
+
+        function NewBotModalV04({ form, onClose, onSubmit, busy }) {
+          const prefill = form.prefill ?? {};
+          const initCad = parseCadence(prefill.cadence || '0 9 * * *');
+          const [name, setName] = React.useState(prefill.name ?? '');
+          const [role, setRole] = React.useState(prefill.role ?? '');
+          const [goal, setGoal] = React.useState(prefill.goal ?? '');
+          const [goalType, setGoalType] = React.useState(prefill.goalType ?? 'standing');
+          const [cadMode, setCadMode] = React.useState(initCad.mode);
+          const [hours, setHours] = React.useState(initCad.hours);
+          const [time, setTime] = React.useState(initCad.time);
+          const [days, setDays] = React.useState(initCad.days);
+          const [customCron, setCustomCron] = React.useState(initCad.custom);
+          const [budget, setBudget] = React.useState('1.00');
+          const [modelOptions, setModelOptions] = React.useState([]);
+          const [modelKey, setModelKey] = React.useState('');
+          const [modelsLoading, setModelsLoading] = React.useState(true);
+          const recipeTools = Array.isArray(prefill.tools) ? prefill.tools : [];
+
+          React.useEffect(() => {
+            let alive = true;
+            (async () => {
+              try {
+                const j = await cget('/models');
+                if (!alive || !j?.ok) return;
+                const avail = Array.isArray(j.value?.available) ? j.value.available : [];
+                const options = [];
+                for (const p of avail) {
+                  for (const m of (p.models ?? [])) {
+                    const nm = typeof m === 'string' ? m : (m && m.model);
+                    if (nm) options.push({ provider: String(p.provider ?? ''), model: String(nm) });
+                  }
+                }
+                const cur = j.value?.current;
+                if (cur && cur.provider && cur.model) {
+                  if (!options.some((o) => o.provider === cur.provider && o.model === cur.model)) options.unshift({ provider: String(cur.provider), model: String(cur.model) });
+                  if (alive) setModelKey(String(cur.provider) + '|' + String(cur.model));
+                } else if (options.length) {
+                  if (alive) setModelKey(options[0].provider + '|' + options[0].model);
+                }
+                if (alive) setModelOptions(options);
+              } catch { /* 拿不到可用模型时保持跟随会话默认 */ }
+              finally { if (alive) setModelsLoading(false); }
+            })();
+            return () => { alive = false; };
+          }, []);
+
+          const selectedModel = modelOptions.find((o) => (o.provider + '|' + o.model) === modelKey) || null;
+          // 目标类型决定时间形态：只有常驻守护能拥有周期节奏；一次性永远只手动，不读/不发送周期。
+          const isStanding = goalType === 'standing';
+          const rawCron = cadMode === 'custom' ? String(customCron || '').trim() : buildCadence(cadMode, hours, time, days);
+          const cron = isStanding ? rawCron : '';
+          const cadenceOk = !isStanding || cadMode !== 'custom' || /^\S+(\s+\S+){4}$/.test(rawCron);
+          const human = isStanding ? describeCadence(cadMode, hours, time, days, customCron) : '';
+          const nextHint = isStanding ? nextCadenceHintV04(cadMode, hours, time, days) : '';
+          const budgetNum = Number(budget);
+          const budgetOk = Number.isFinite(budgetNum) && budgetNum > 0 && budgetNum <= 1000;
+          const tokens = [...new Set((String(goal).match(/\{[^{}]+\}/g) || []))];
+          const valid = !!name.trim() && !!role.trim() && !!goal.trim() && tokens.length === 0 && cadenceOk && budgetOk && !busy;
+          let hint = '所有字段已就绪，可以创建';
+          if (!name.trim()) hint = '先给它起个名字';
+          else if (!role.trim()) hint = '再写一句职责，概览卡会显示它';
+          else if (!goal.trim()) hint = '先写一句目标，它才知道要守什么';
+          else if (tokens.length) hint = '还有 ' + tokens.length + ' 个占位符没填：' + tokens.join('、') + ' —— 创建已禁用';
+          else if (!cadenceOk) hint = '自定义 cron 需要 5 段（分 时 日 月 周）';
+          else if (!budgetOk) hint = '每日预算需在 0–1000 元之间';
+
+          const submit = () => {
+            if (!valid) return;
+            onSubmit('botCreate', {
+              name: name.trim(), role: role.trim(), goal: goal.trim(), goalType,
+              cadence: isStanding ? (cron || undefined) : undefined,
+              budget: { dailyCny: budgetNum, monthlyCny: Math.max(100, budgetNum) },
+              ...(selectedModel ? { model: { provider: selectedModel.provider, model: selectedModel.model, reasoningEffort: 'high' } } : {}),
+            });
+          };
+          const inputStyle = {
+            width: '100%', boxSizing: 'border-box', fontFamily: 'inherit', fontSize: 13, lineHeight: '20px',
+            color: 'var(--dsw-alias-label-primary)', background: 'var(--dsw-alias-bg-layer-1)',
+            border: '1px solid var(--dsw-alias-border-l2)', borderRadius: 8, padding: '8px 10px', outline: 'none',
+          };
+          const fieldStyle = (wide) => ({ display: 'flex', flexDirection: 'column', gap: 5, minWidth: 0, ...(wide ? { gridColumn: '1 / -1' } : {}) });
+          const labelStyle = { fontSize: 12, lineHeight: '18px', color: 'var(--dsw-alias-label-secondary)', display: 'flex', alignItems: 'center', gap: 6 };
+          const field = (label, content, opts) => h('div', { style: fieldStyle(opts && opts.wide) },
+            h('label', { style: labelStyle }, label, opts && opts.hint ? h('span', { style: { color: 'var(--dsw-alias-label-tertiary)', fontSize: 11 } }, opts.hint) : null),
+            content,
+          );
+          const modes = [['hours', '每 N 小时'], ['daily', '每天'], ['weekly', '每周'], ['none', '不自动跑']];
+          const modeHintText = (m) => '按宿主机时区触发' + (m === 'weekly' ? ' · 星期可多选' : '');
+          const modeBtn = (v, label, last) => h('button', {
+            key: v, type: 'button', 'aria-pressed': cadMode === v ? 'true' : 'false', onClick: () => setCadMode(v),
+            style: { border: 0, borderRight: last ? 0 : '1px solid var(--dsw-alias-border-l1)', padding: '6px 12px', fontFamily: 'inherit', fontSize: 12, lineHeight: '18px', cursor: 'pointer', background: cadMode === v ? 'var(--dsw-alias-brand-primary)' : 'transparent', color: cadMode === v ? 'var(--dsw-alias-label-primary-foreground, #1d1714)' : 'var(--dsw-alias-label-secondary)', fontWeight: cadMode === v ? 600 : 400 },
+          }, label);
+          const stepBtn = (label, aria, onClick) => h('button', { type: 'button', 'aria-label': aria, onClick, style: { width: 28, height: 28, borderRadius: 7, border: '1px solid var(--dsw-alias-border-l2)', background: 'transparent', color: 'var(--dsw-alias-label-secondary)', cursor: 'pointer', fontSize: 15, lineHeight: '24px', padding: 0 } }, label);
+          const cadenceRows = [];
+          if (cadMode === 'hours') {
+            cadenceRows.push(h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, marginTop: 7, flexWrap: 'wrap' } },
+              stepBtn('−', '减少一小时', () => setHours((v) => Math.max(1, (Number(v) || 1) - 1))),
+              h('span', { className: 'num', style: { minWidth: 72, textAlign: 'center', fontSize: 13, color: 'var(--dsw-alias-label-primary)' } }, '每 ' + hours + ' 小时'),
+              stepBtn('＋', '增加一小时', () => setHours((v) => Math.min(24, (Number(v) || 1) + 1))),
+              h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-label-tertiary)' } }, '整点触发'),
+            ));
+          } else if (cadMode === 'daily' || cadMode === 'weekly') {
+            cadenceRows.push(h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, marginTop: 7, flexWrap: 'wrap' } },
+              h('input', { type: 'time', 'aria-label': '执行时间', value: time, onChange: (e) => setTime(e.target.value), style: { ...inputStyle, width: 148, minWidth: 148, flex: 'none', padding: '5px 8px' } }),
+              cadMode === 'weekly' ? h('div', { role: 'group', 'aria-label': '执行星期（可多选）', style: { display: 'flex', gap: 4, flexWrap: 'wrap' } },
+                ...[[1, '一'], [2, '二'], [3, '三'], [4, '四'], [5, '五'], [6, '六'], [0, '日']].map((x) => {
+                  const on = days.includes(x[0]);
+                  return h('button', {
+                    key: x[0], type: 'button', 'aria-label': '周' + x[1], 'aria-pressed': on ? 'true' : 'false',
+                    onClick: () => setDays((prev) => prev.includes(x[0]) ? (prev.length > 1 ? prev.filter((d) => d !== x[0]) : prev) : [...prev, x[0]]),
+                    style: { width: 28, height: 28, borderRadius: 7, padding: 0, border: '1px solid ' + (on ? 'transparent' : 'var(--dsw-alias-border-l2)'), background: on ? 'var(--dsw-alias-brand-primary)' : 'transparent', color: on ? 'var(--dsw-alias-label-primary-foreground, #1d1714)' : 'var(--dsw-alias-label-tertiary)', fontSize: 12, cursor: 'pointer' },
+                  }, x[1]);
+                }),
+              ) : null,
+            ));
+          } else if (cadMode === 'custom') {
+            cadenceRows.push(h('div', { style: { display: 'flex', gap: 8, alignItems: 'center', marginTop: 7 } },
+              h('span', { style: { fontSize: 12, color: 'var(--dsw-alias-label-tertiary)' } }, '自定义 cron'),
+              h('input', { style: { ...inputStyle, flex: 1, padding: '5px 8px' }, value: customCron, placeholder: '分 时 日 月 周', onChange: (e) => setCustomCron(e.target.value) }),
+            ));
+          }
+
+          return h('div', {
+            className: NS + '-c-modal',
+            onMouseDown: (e) => { if (e.target === e.currentTarget && !busy) onClose(); },
+          },
+            h('div', {
+              role: 'dialog', 'aria-modal': 'true', 'aria-label': prefill.name ? '用配方新建 Bot' : '新建 Bot',
+              style: { width: 'min(780px, 96vw)', maxHeight: 'min(86vh, 820px)', display: 'flex', flexDirection: 'column', background: 'var(--dsw-alias-bg-layer-2)', border: '1px solid var(--dsw-alias-border-l2)', borderRadius: 14, boxShadow: 'var(--dsw-shadow-lv3, none)', overflow: 'hidden', color: 'var(--dsw-alias-label-primary)', fontFamily: 'var(--dsw-font-family)', textAlign: 'left' },
+            },
+              h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, padding: '14px 18px', borderBottom: '1px solid var(--dsw-alias-border-l1)', flex: 'none' } },
+                h('span', { style: { fontSize: 16, lineHeight: '23px', fontWeight: 600 } }, prefill.name ? '用「' + prefill.name + '」开始' : '新建 Bot'),
+                prefill.name ? h(CPill, { tone: 'brand' }, '配方预填') : null,
+                h('button', { type: 'button', onClick: onClose, disabled: busy, 'aria-label': '关闭新建 Bot', style: { marginLeft: 'auto', border: 0, background: 'transparent', color: 'var(--dsw-alias-label-tertiary)', fontSize: 22, lineHeight: 1, cursor: busy ? 'default' : 'pointer', padding: '0 2px' } }, '✕'),
+              ),
+              h('div', { style: { padding: '16px 18px', overflow: 'auto', flex: '1 1 auto', minHeight: 0 } },
+                prefill.name ? h('div', { style: { fontSize: 11, color: 'var(--dsw-alias-label-tertiary)', marginBottom: 10 } }, '① 选模板 → ② 填空 → ③ 保存') : null,
+                h('div', { className: NS + '-c-newbot-grid', style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px 14px' } },
+                  field('名称', h('input', { style: inputStyle, value: name, placeholder: '例如：服务监控', disabled: busy, onChange: (e) => setName(e.target.value) })),
+                  field('模型', h('div', { style: { display: 'flex', alignItems: 'center', gap: 8 } },
+                    modelOptions.length ? h('select', { 'aria-label': '模型', value: modelKey, disabled: busy || modelsLoading, onChange: (e) => setModelKey(e.target.value), style: { ...inputStyle, appearance: 'none', cursor: 'pointer', flex: 1, minWidth: 0 } },
+                      ...modelOptions.map((o) => h('option', { key: o.provider + '|' + o.model, value: o.provider + '|' + o.model }, o.model)),
+                    ) : h('div', { style: { ...inputStyle, flex: 1, color: 'var(--dsw-alias-label-secondary)' } }, modelsLoading ? '正在读取可用模型…' : '跟随当前会话默认模型'),
+                    selectedModel ? h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-label-tertiary)', whiteSpace: 'nowrap' } }, selectedModel.provider + ' · high') : null,
+                  )),
+                  field('职责', h('input', { style: inputStyle, value: role, placeholder: '一句话说清它替你做什么', disabled: busy, onChange: (e) => setRole(e.target.value) }), { wide: true }),
+                  field('目标', h('div', null,
+                    h('textarea', { rows: 3, style: { ...inputStyle, minHeight: 76, resize: 'vertical', padding: '7px 10px' }, value: goal, placeholder: '例如：每天 00:00 汇总……', disabled: busy, onChange: (e) => setGoal(e.target.value) }),
+                    h('div', { style: { fontSize: 11, lineHeight: '17px', marginTop: 4, color: valid ? 'var(--dsw-alias-state-success-primary)' : 'var(--dsw-alias-state-warn-primary)' } }, hint),
+                  ), { wide: true, hint: prefill.name ? '整段可改；占位符仍需真实填写' : '一句话说清它该守什么' }),
+                  h('div', { style: { gridColumn: '1 / -1', minWidth: 0 } },
+                    h('div', { style: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginBottom: 7 } },
+                      h('span', { style: { fontSize: 12, color: 'var(--dsw-alias-label-secondary)' } }, '目标类型'),
+                      ... [['standing', '常驻守护（一直守着）'], ['one-shot', '一次性（做完就归档）']].map(([v, label]) => h('button', { key: v, type: 'button', 'aria-pressed': goalType === v ? 'true' : 'false', onClick: () => setGoalType(v), style: { border: '1px solid ' + (goalType === v ? 'var(--c-brand)' : 'var(--dsw-alias-border-l2)'), background: goalType === v ? 'color-mix(in srgb, var(--c-brand) 14%, transparent)' : 'transparent', color: goalType === v ? 'var(--dsw-alias-label-primary)' : 'var(--dsw-alias-label-tertiary)', borderRadius: 999, padding: '2px 10px', fontSize: 11, lineHeight: '18px', cursor: 'pointer', fontFamily: 'inherit' } }, label)),
+                    ),
+                    isStanding ? h('div', null,
+                      h('div', { style: { ...labelStyle, marginBottom: 5 } }, '执行周期', h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-label-tertiary)' } }, '常驻守护 · 按周期反复执行')),
+                      h('div', { style: { padding: '2px 0 1px' } },
+                        h('div', { role: 'group', 'aria-label': '执行周期模式', style: { display: 'inline-flex', border: '1px solid var(--dsw-alias-border-l2)', borderRadius: 8, overflow: 'hidden', background: 'var(--dsw-alias-bg-layer-1)', maxWidth: '100%' } }, ...modes.map((m, i) => modeBtn(m[0], m[1], i === modes.length - 1))),
+                        ...cadenceRows,
+                        h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginTop: 8, fontSize: 12, lineHeight: '18px' } },
+                          cron ? h('span', { style: { color: 'var(--dsw-alias-label-secondary)', fontWeight: 500 } }, human + (nextHint ? ' · 下次 ' + nextHint : '')) : h('span', { style: { color: 'var(--dsw-alias-label-secondary)', fontWeight: 500 } }, '常驻守护 · 不自动跑，只手动触发'),
+                          cron ? h('span', { className: 'mono', style: { fontSize: 11, color: 'var(--dsw-alias-label-tertiary)', background: 'var(--dsw-alias-bg-layer-2)', padding: '1px 6px', borderRadius: 5 } }, cron) : null,
+                          h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-label-tertiary)' } }, modeHintText(cadMode)),
+                        ),
+                      ),
+                    ) : h('div', null,
+                      h('div', { style: { ...labelStyle, marginBottom: 5 } }, '执行方式'),
+                      h('div', { style: { display: 'flex', gap: 9, alignItems: 'flex-start', padding: '9px 12px', border: '1px solid var(--dsw-alias-border-l1)', borderRadius: 8, background: 'var(--dsw-alias-bg-layer-1)', fontSize: 12, lineHeight: '19px', color: 'var(--dsw-alias-label-secondary)' } },
+                        h('span', { style: { flex: 'none', color: 'var(--c-brand)' } }, '◆'),
+                        h('div', null,
+                          h('b', { style: { color: 'var(--dsw-alias-label-primary)' } }, '一次性 · 仅手动执行，不设周期。'),
+                          '做到完成就等你确认归档，不会每天/每周重复跑。需要定时巡检，请切回「常驻守护」。',
+                        ),
+                      ),
+                    ),
+                  ),
+                  field('每日预算上限（¥）', h('input', { style: { ...inputStyle, fontVariantNumeric: 'tabular-nums' }, inputMode: 'decimal', value: budget, disabled: busy, onChange: (e) => setBudget(e.target.value) })),
+                  field('所需工具', h('div', { style: { ...inputStyle, display: 'flex', gap: 5, flexWrap: 'wrap', alignItems: 'center', minHeight: 38, cursor: 'default' } },
+                    recipeTools.length ? recipeTools.map((t) => h(CPill, { key: t, tone: 'muted' }, t)) : h('span', { style: { color: 'var(--dsw-alias-label-tertiary)' } }, '未限制'),
+                  ), { hint: recipeTools.length ? '配方声明' : '可在创建后调整白名单' }),
+                ),
+                h('div', { style: { display: 'flex', gap: 9, alignItems: 'flex-start', padding: '9px 12px', marginTop: 12, border: '1px solid var(--dsw-alias-border-l1)', borderRadius: 10, background: 'var(--dsw-alias-bg-layer-1)', fontSize: 12, lineHeight: '18px', color: 'var(--dsw-alias-label-secondary)' } },
+                  h('span', { style: { flex: 'none', color: 'var(--dsw-alias-brand-text)', marginTop: 1 } }, '🧪'),
+                  h('div', null, '保存后默认 ', h('b', null, 'dry-run'), '：先看它会做什么，再决定是否放行。模型调用在演习时仍会计费，工具副作用会被拦。'),
+                ),
+                h('div', { style: { fontSize: 11, lineHeight: '18px', marginTop: 8, color: 'var(--dsw-alias-label-tertiary)' } },
+                  '确认创建会写入真实的 ~/.dsh/bot，不触发运行；CUA 授权保持关闭，电脑操作需后续在 Bot 详情单独受控开启。',
+                ),
+              ),
+              h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, padding: '12px 18px', borderTop: '1px solid var(--dsw-alias-border-l1)', background: 'var(--dsw-alias-bg-layer-1)', flex: 'none' } },
+                h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-label-tertiary)' } }, prefill.name ? '配方是预填，不是黑盒' : '所有字段都在你手里'),
+                h('span', { style: { flex: 1 } }),
+                h(CBtn, { size: 'sm', onClick: onClose, disabled: busy }, '取消'),
+                h(CBtn, { size: 'sm', kind: 'primary', onClick: submit, disabled: !valid }, busy ? '创建中…' : '创建'),
+              ),
+            ),
+          );
+        }
+
+        // ============================================================
+        // v0.4.0 · A1 模板配方（空态 4 张卡 → 预填新建表单）
+        // ============================================================
+        const V04_RECIPES = [
+          { id: 'monitor', icon: '🌐', name: '服务监控', tools: ['http_get'], desc: '每 4 小时看一次站点是否还活着；不通时带状态码和耗时回来。',
+            prefill: { name: '服务监控', role: '定时检查站点可用性并报告状态码与耗时', goal: '每轮检查 {URL} 是否可访问；不可访问时说明状态码与耗时，不要重试。', goalType: 'standing', cadence: '0 */4 * * *' } },
+          { id: 'digest', icon: '📰', name: '每日摘要', tools: ['http_get', 'web_search'], desc: '每天早上把一处信息源压成不超过 5 条要点。',
+            prefill: { name: '每日摘要', role: '每天早上汇总指定信息源，输出不超过 5 条要点', goal: '汇总过去 24 小时的 {来源}，写成不超过 5 条的要点。', goalType: 'standing', cadence: '0 9 * * *' } },
+          { id: 'github', icon: '🐙', name: 'GitHub 摘要', tools: ['http_get'], desc: '工作日早上清点一遍仓库里等你处理的活。',
+            prefill: { name: 'GitHub 摘要', role: '工作日清点仓库中等待处理的 PR 与 issue', goal: '查看 {repo} 的未合并 PR 与未关闭 issue，列出需要我处理的。', goalType: 'standing', cadence: '0 9 * * 1,2,3,4,5' } },
+          { id: 'tidy', icon: '🗂', name: '目录整理', tools: ['read', 'glob', 'grep'], desc: '每周日晚找出可以清的大文件，但绝不替你删。',
+            prefill: { name: '目录整理', role: '每周检查目录中的大文件与陈旧文件，只列候选不删除', goal: '检查 {dir} 中超过 30 天未修改且大于 10MB 的文件，列出候选，不要删除。', goalType: 'standing', cadence: '0 20 * * 0' } },
+        ];
+
+        function RecipeGridV04({ onCreate }) {
+          return h(
+            'div',
+            { className: NS + '-c-recipes' },
+            ...V04_RECIPES.map((r) =>
+              h(
+                'button',
+                {
+                  key: r.id,
+                  type: 'button',
+                  className: NS + '-c-recipe',
+                  onClick: () => {
+                    funnelOnce('template_selected');
+                    onCreate(r.prefill);
+                  },
+                },
+                h('span', { className: NS + '-c-recipe-icon' }, r.icon),
+                h('span', { className: NS + '-c-recipe-name' }, r.name),
+                h('span', { className: NS + '-c-recipe-desc' }, r.desc),
+                h('span', { className: NS + '-c-recipe-go' }, '用它开始 →'),
+              ),
+            ),
+          );
+        }
+
+        function EmptyOverviewV04({ onCreate, onCreateBlank }) {
+          return h(
+            'div',
+            null,
+            h(
+              'div',
+              { className: NS + '-c-overview-head' },
+              h('div', null,
+                h('h2', { className: NS + '-c-overview-title' }, '60 秒内看见这只 Bot 能替你做什么'),
+                h('p', { className: NS + '-c-overview-sub' }, '选一个模板 → 预填目标与节奏 → 先演习，确认后再真跑。也可以从空白开始。'),
+              ),
+              h(CBtn, { size: 'sm', onClick: onCreateBlank }, '跳过，我自己写'),
+            ),
+            h(RecipeGridV04, { onCreate }),
+            h('div', { className: NS + '-c-overview-note' },
+              '模板只是预填，不是黑盒：{URL} / {来源} / {repo} / {dir} 这类占位符需要你改成自己的。真实执行前会自动打快照；演习会调用模型并计费，但不会执行写操作。'),
+          );
+        }
+
+        // ============================================================
+        // v0.4.0 · A1 首跑引导条（详情页顶部三步）
+        // ============================================================
+        function FirstRunGuide({ bot, detail, act, busy }) {
+          const [dismissed, setDismissed] = React.useState(() => {
+            try { return localStorage.getItem('dshbot.onboarded') === '1'; } catch { return false; }
+          });
+          const hasRuns = (detail?.runs ?? []).length > 0;
+          if (dismissed || hasRuns || !detail?.goal) return null;
+          const close = () => { try { localStorage.setItem('dshbot.onboarded', '1'); } catch {} setDismissed(true); };
+          const step = (n, text) => h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11, color: LABEL_2 } },
+            h('b', { style: { display: 'inline-grid', placeItems: 'center', width: 16, height: 16, borderRadius: 999, background: BRAND, color: LABEL_FG, fontSize: 9, fontWeight: 600 } }, String(n)), text);
+          return h(
+            'div',
+            { style: { display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', padding: '8px 12px', marginBottom: 12, borderRadius: R_SM, border: `1px dashed ${BRAND}`, background: BG_L2 } },
+            h('span', { style: { fontSize: 11, fontWeight: 600, color: BRAND, flexShrink: 0 } }, '首跑引导'),
+            step(1, '建好了'),
+            h('span', { style: { color: LABEL_3, fontSize: 11 } }, '→'),
+            step(2, '点「演习」看看它会做什么（模型照常计费，工具副作用被拦）'),
+            h('span', { style: { color: LABEL_3, fontSize: 11 } }, '→'),
+            step(3, '确认无误再真跑，每次真跑前自动打快照'),
+            h('span', { style: { flex: 1 } }),
+            h(CBtn, { size: 'sm', disabled: busy, onClick: () => act('dry', bot) }, '先演习一次'),
+            h('button', {
+              type: 'button', onClick: close,
+              style: { border: 'none', background: 'transparent', color: LABEL_3, fontSize: 11, cursor: 'pointer', fontFamily: FONT },
+            }, '知道了'),
+          );
+        }
         // ---------- 主面板 + 侧边栏入口（v0.3.7） ----------
         // 侧边栏入口可开关：注册/注销都走 slots 的 disposer，切换立即生效。
         let sidebarDisposer = null;
@@ -5772,6 +7245,11 @@ window.__ModuleLoader__.load({
         try {
           const NOTIFY_POLL_MS = 60_000;
           const lastSeenKey = 'dsh-bot:lastSeenRunAt';
+          const lastBriefKey = 'dsh-bot:lastBriefDay';
+          /** 简报日界与 /brief 一致（Asia/Shanghai）；通知时刻按本机钟面（09:00）。 */
+          const briefDayKey = (d) => {
+            try { return d.toLocaleDateString('en-CA', { timeZone: 'Asia/Shanghai' }); } catch { return d.toISOString().slice(0, 10); }
+          };
           const readLastSeen = () => {
             try {
               return Number(localStorage.getItem(lastSeenKey)) || 0;
@@ -5791,6 +7269,20 @@ window.__ModuleLoader__.load({
             if (start === end) return false;
             if (start < end) return cur >= start && cur < end;
             return cur >= start || cur < end; // 跨午夜
+          };
+
+          const showSystemNotification = (title, body, tag) => {
+            try {
+              if (typeof Notification === 'undefined') return false;
+              if (Notification.permission !== 'granted') return false;
+              const n = new Notification(title, { body, tag, silent: false });
+              n.onclick = () => {
+                try { window.focus(); } catch {}
+              };
+              return true;
+            } catch {
+              return false;
+            }
           };
 
           const fireNotification = (botName, run) => {
@@ -5816,17 +7308,8 @@ window.__ModuleLoader__.load({
             const body = `${new Date(run.startedAt).toLocaleTimeString('zh-CN')} · ${cost} · #${String(run.id).slice(0, 8)}` +
               (run.error?.message ? ` · ${String(run.error.message).slice(0, 80)}` : '') +
               (run.outputPreview ? `\n${run.outputPreview.slice(0, 100)}` : '');
-            try {
-              if (typeof Notification === 'undefined') return;
-              if (Notification.permission === 'granted') {
-                const n = new Notification(title, { body, tag: run.id, silent: false });
-                n.onclick = () => {
-                  try { window.focus(); } catch {}
-                };
-              }
-            } catch {
-              /* 通知失败不影响主流程 */
-            }
+            /* 通知失败不影响主流程 */
+            return showSystemNotification(title, body, run.id);
           };
 
           let notifying = false;
@@ -5847,12 +7330,39 @@ window.__ModuleLoader__.load({
           };
 
           const notifyTick = async () => {
+            /** 每日简报：09:00（本机时间）之后弹一次昨天（Asia/Shanghai 日界）的汇总；每天只一次。 */
+            const maybeDailyBrief = async (globalSettings) => {
+              if (!globalSettings?.notifySystem || globalSettings.dailyBrief !== true) return;
+              if (inQuietHours(globalSettings.quietHours)) return;
+              const now = new Date();
+              if (now.getHours() < 9) return;
+              const day = briefDayKey(new Date(now.getTime() - 86400000));
+              try { if (localStorage.getItem(lastBriefKey) === day) return; } catch { /* 无 localStorage 时仍可通知 */ }
+              let bJson = null;
+              try {
+                const bRes = await fetch('/_dsh-bot/brief?day=' + encodeURIComponent(day) + '&archive=0', { headers: { accept: 'application/json' } });
+                bJson = await bRes.json();
+              } catch { return; }
+              if (!bJson?.ok) return;
+              const totals = bJson.value?.totals ?? {};
+              const delivered = totals.runs > 0
+                ? showSystemNotification(
+                    'dsh-bot 每日简报 · ' + day,
+                    totals.ok + ' 成功 / ' + totals.failed + ' 失败 · ¥' + Number(totals.costCny ?? 0).toFixed(4) +
+                      (totals.unknownRuns ? ' · 另 ' + totals.unknownRuns + ' 次费用未知' : '') +
+                      (totals.needHuman ? ' · ' + totals.needHuman + ' 条需要你处理' : ''),
+                    'dsh-bot-brief-' + day,
+                  )
+                : true;
+              if (delivered) { try { localStorage.setItem(lastBriefKey, day); } catch { /* 已展示过，本会话内不再重复 */ } }
+            };
             if (notifying) return;
             notifying = true;
             try {
               const sRes = await fetch('/_dsh-bot/settings', { headers: { accept: 'application/json' } });
               const sJson = await sRes.json();
               const globalSettings = sJson?.ok ? sJson.value?.effective : null;
+              await maybeDailyBrief(globalSettings);
 
               const oRes = await fetch('/_dsh-bot/overview', { headers: { accept: 'application/json' } });
               const oJson = await oRes.json();
@@ -5884,7 +7394,13 @@ window.__ModuleLoader__.load({
                   // v0.3.1 体验修正：手动触发（用户点了「执行」在等结果）→ 成功也响；
                   // 只有自动轮（goal/schedule）才按「仅异常时打扰」静默成功。
                   const manualRun = run.trigger === 'manual';
-                  if (settings.notifyOnlyOnDecision !== true || attention || manualRun) {
+                  // 每日简报开启：成功的单次运行交给第二天 09:00 的一份汇总；
+                  // 失败 / 部分成功 / 需要你拍板（attention）以及普通模式仍按原规则逐条通知。
+                  const briefMode = settings.dailyBrief === true;
+                  const shouldNotify = briefMode
+                    ? attention
+                    : settings.notifyOnlyOnDecision !== true || attention || manualRun;
+                  if (shouldNotify) {
                     fireNotification(b.name, run);
                   }
                 }
@@ -5951,8 +7467,6 @@ window.__ModuleLoader__.load({
 });
 
 })();
-
-
 
 
 

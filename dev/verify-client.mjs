@@ -1059,8 +1059,8 @@ console.log(
     path.join(__dirname, '..', 'src', 'client', 'bundle.js'),
     'utf8',
   );
-  if (!src.includes('everTouchedFiles') || !src.includes('(s.fileCount ?? 0) > 0')) {
-    console.log('❌ 快照卡没有按文件证据显示（空快照 Bot 会看到整屏无意义列表）');
+  if (!src.includes('function SnapshotsModal(') || !src.includes('个快照的文件数都是 0') || !src.includes('h(SnapshotsModal, { snapshots: snaps')) {
+    console.log('❌ 快照卡没有展示全空快照或「查看全部」没有可用弹窗（P1）');
     process.exit(1);
   }
   const rcStart = src.indexOf('function BotRoutinesCard');
@@ -1069,7 +1069,7 @@ console.log(
     console.log('❌ 例行流程卡仍有 YAML 编辑（0.3.8 已降级只读）');
     process.exit(1);
   }
-  console.log('✅ 快照卡按文件证据显示；例行流程为只读（无流程整卡隐藏）');
+  console.log('✅ 全空快照可见 + 查看全部弹窗已接；例行流程为只读（无流程整卡隐藏）');
 }
 
 // 18. ⭐ v0.3.9 刀1：dock 收敛断言
@@ -1236,7 +1236,8 @@ console.log(
     process.exit(1);
   }
   const mmIdx = src.indexOf('function MemoryModal(');
-  const mmBody = src.slice(mmIdx, mmIdx + 3000);
+  const mmEnd = src.indexOf('function BotMemoryCard(', mmIdx);
+  const mmBody = src.slice(mmIdx, mmEnd > mmIdx ? mmEnd : mmIdx + 12000);
   for (const [needle, label] of [
     ['-c-mm-search', '搜索框'],
     ['-c-mm-chip', '事实/偏好筛选'],
@@ -1405,6 +1406,39 @@ console.log(
     process.exit(1);
   }
   console.log('✅ issue #7：记忆可编辑 / 可删除 / 保留 raw 定位');
+}
+
+// P2 视觉统一与 P1 生产 bundle 存在性（静态 + 真实构建产物）
+{
+  const src = fs.readFileSync(path.join(__dirname, '..', 'lib', 'client.js'), 'utf8');
+  const statsRule = src.slice(src.indexOf('-c-stats {'), src.indexOf('-c-stats {') + 420);
+  if (!/gap:\s*12px/.test(statsRule) || !/border:\s*0/.test(statsRule) || !/background:\s*transparent/.test(statsRule)) {
+    console.log('❌ 概览 KPI 仍是连体长条，不是融合稿的四张独立卡');
+    process.exit(1);
+  }
+  const statRule = src.slice(src.indexOf('-c-stat {'), src.indexOf('-c-stat {') + 300);
+  if (!/border:\s*1px solid/.test(statRule) || !/border-radius/.test(statRule) || !/background:\s*var\(--c-card\)/.test(statRule)) {
+    console.log('❌ 单张 KPI 缺独立边框/圆角/卡底');
+    process.exit(1);
+  }
+  console.log('✅ P2：4 个 KPI 为独立圆角卡、gap:12，全部用宿主卡片令牌');
+
+  const must = [
+    ['情景记忆', '记忆两层切换'], ['语义记忆', '语义记忆层'], ['只读记录', '情景记忆只读提示'],
+    ['快照列表', '全量快照弹窗'], ['文件数为 0 的快照也是真实记录', '空快照说明'],
+    ['每日简报', '通知设置开关'], ['dsh-bot:lastBriefDay', '每日只提醒一次'], ['dsh-bot:lastSeenRunAt', '通知水位'],
+    ['模型价格与免费名单', 'B3 标题'], ['保存免费名单', '免费名单输入'], ['unknownPrices', '未知价清单'],
+    ['电脑操作 · CUA Gate 0', '设置与诊断 Gate0'], ['CUA 能力 · Gate 0', '诊断 CUA 卡'],
+    ['导入配方', '顶栏导入入口'], ['看今天的简报', 'Hero 简报快捷入口'], ['上一轮进展', '目标卡进展框'],
+    ['最近使用', '目标卡最近工具'], ['工具白名单', '目标卡白名单'], ['全部工具（含已登记）', 'B2 说明'],
+    ['拖入或选择一个 .botpack.yaml', '融合导入步骤窗'], ['用示例 .botpack.yaml', '导入示例'], ['预览通过 · 尚未创建', '导入预览态'],
+    ['配方预填', '新建窗配方状态'], ['每日预算上限（¥）', '新建窗预算'], ['执行周期模式', '新建窗周期分段'], ['CUA 授权保持关闭', '新建窗安全边界'],
+    ['常驻守护 · 按周期反复执行', '常驻守护周期说明'], ['一次性 · 仅手动执行，不设周期。', '一次性仅手动说明'], ['不会每天/每周重复跑', '一次性不复用周期控件'],
+  ];
+  for (const [needle, label] of must) {
+    if (!src.includes(needle)) { console.log('❌ 缺 P1/P2 能力：' + label + '（' + needle + '）'); process.exit(1); }
+  }
+  console.log('✅ P1/P2 生产 bundle 能力标记齐全（记忆两层、快照弹窗、简报通知、设置清单、诊断 Gate、入口与目标）');
 }
 
 console.log('\n=== 全部通过 ===');

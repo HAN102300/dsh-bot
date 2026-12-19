@@ -84,13 +84,15 @@ describe('parseCadence：把口语翻成 cron', () => {
 // ============================================================
 
 describe('createGoal 支持 cadence', () => {
-  it('传了 cadence 就落进目标', () => {
+  it('standing 传了 cadence 就落进目标；一次性目标拒绝 cadence（周期只属于常驻守护）', () => {
     const g = createGoal(
       'g1',
-      { description: '监控服务', cadence: '0 */4 * * *' },
+      { description: '监控服务', type: 'standing', cadence: '0 */4 * * *' },
       NOW,
     );
     expect(g.cadence).toBe('0 */4 * * *');
+    expect(() => createGoal('g2', { description: '整理文件', type: 'one-shot', cadence: '0 9 * * *' }, NOW)).toThrow(/一次性目标不支持周期/);
+    expect(() => createGoal('g3', { description: '整理文件', cadence: '0 9 * * *' }, NOW)).toThrow(/一次性目标不支持周期/);
   });
 
   it('没传 cadence 就是 undefined（手动目标）', () => {

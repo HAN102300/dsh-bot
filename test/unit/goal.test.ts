@@ -222,15 +222,27 @@ describe('applyAssessment', () => {
     expect(r?.effect).toBe('cycle');
   });
 
-  it('needsHuman 优先于 achieved（卡住比做完更需要被看见）', () => {
+  it('needsHuman 优先于 achieved（硬阻塞：权限不足 → blocked）', () => {
     const goal = makeGoal();
     const r = applyAssessment(
       goal,
-      { achieved: true, hasNewSituation: true, needsHuman: true, note: '权限不足' },
+      { achieved: true, hasNewSituation: true, needsHuman: true, note: '权限不足，无法继续' },
       { dryRun: false, nowIso: NOW },
     );
     expect(r?.goal.status).toBe('blocked');
     expect(r?.effect).toBe('blocked');
+  });
+
+  it('B4：提醒类 needsHuman → awaiting_review，不阻塞巡检', () => {
+    const goal = makeGoal();
+    const r = applyAssessment(
+      goal,
+      { achieved: false, hasNewSituation: true, needsHuman: true, note: '12-12 单日下载量偏低，请确认是否按真实低量日记录' },
+      { dryRun: false, nowIso: NOW },
+    );
+    expect(r?.goal.status).toBe('awaiting_review');
+    expect(r?.effect).toBe('review');
+    expect(r?.goal.needsHuman).toBe(true);
   });
 
   it('只是有进展 → 只更新 progress', () => {

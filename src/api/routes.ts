@@ -10,13 +10,17 @@
  *   - 路径带前缀 /api/dsh-bot，避免与其它插件冲突
  */
 
+import fs from 'node:fs';
+import fsp from 'node:fs/promises';
+import path from 'node:path';
 import type { BotService } from '../service.js';
-import { BotError, type GoalState } from '../types.js';
+import { BotError, configureToolSideEffects, sideEffectOf, TOOL_SIDE_EFFECTS, type GoalState } from '../types.js';
 import { createGoal, parseCadence, transitionGoal } from '../goal/state.js';
 import { formatBytes } from '../routine/snapshot.js';
 import { isValidCron } from '../scheduler/cron.js';
 import { parseYaml, stringifyYaml } from '../tools/yaml.js';
 import { validateRoutine } from '../routine/schema.js';
+import { mergeOverrides, readOverrides, sanitizeOverrides, writeOverrides, type RuntimeOverrides } from '../config-store.js';
 
 /**
  * ⚠️ 路径选择说明
@@ -63,20 +67,40 @@ async function readJsonBody(req: any): Promise<unknown | undefined> {
 }
 
 /** 统一错误转换 */
-/** Host/Origin 必须是 localhost（任意端口），否则 403 */
-export function isLocalRequest(req: any): boolean {
-  const localHost = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i;
-  const host = String(req?.headers?.host ?? '');
+/** 本机 Host（任意端口） */
+export function isLocalHost(host: string): boolean {
+  return /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(String(host ?? ''));
+}
+
+/** B1：Host 允许本机或显式 trustedHosts；有 Origin 时必须同源且不能是 cross-site */
+export function isAllowedRequest(req: any, trustedHosts: string[] = []): boolean {
+  const host = String(req?.headers?.host ?? '').toLowerCase();
   const origin = String(req?.headers?.origin ?? '');
+  const trusted = new Set((trustedHosts ?? []).map((h) => String(h).toLowerCase()));
+  const hostOk = isLocalHost(host) || trusted.has(host);
+  if (!hostOk) return false;
+  if (String(req?.headers?.['sec-fetch-site'] ?? '').toLowerCase() === 'cross-site') return false;
   if (origin) {
     try {
       const u = new URL(origin);
-      if (!localHost.test(u.host)) return false;
-    } catch {
-      return false;
-    }
+      if (u.host.toLowerCase() !== host) return false;
+    } catch { return false; }
   }
-  return localHost.test(host);
+  return true;
+}
+
+/** 兼容旧 API：默认只接受本机；传 trustedHosts 后按 B1 规则判断 */
+export function isLocalRequest(req: any, trustedHosts: string[] = []): boolean {
+  return isAllowedRequest(req, trustedHosts);
+}
+
+function needsCsrfHeader(req: any, trustedHosts: string[]): boolean {
+  const method = String(req?.method ?? 'GET').toUpperCase();
+  if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') return false;
+  const host = String(req?.headers?.host ?? '').toLowerCase();
+  const origin = String(req?.headers?.origin ?? '');
+  // 浏览器跨源/同源写请求或反代域名请求都必须带自定义头；无 Origin 的本机测试/CLI 保持兼容。
+  return Boolean(origin) || !isLocalHost(host) || !isLocalHost(new URL(origin || 'http://localhost').host);
 }
 
 function toErrorPayload(e: unknown): { ok: false; code: string; message: string } {
@@ -114,6 +138,7 @@ const STATUS_BY_CODE: Record<string, number> = {
   RUN_IN_PROGRESS: 409,
   DRY_RUN_BLOCKED: 409,
   BUDGET_EXCEEDED: 409,
+  TOOL_NOT_ALLOWED: 403,
   // 403 越权
   SANDBOX_VIOLATION: 403,
   // 其余按 500
@@ -178,6 +203,71 @@ export function syncCadenceInDescription(desc: string, cron: string): string {
   return text;
 }
 
+function localDayKey(iso: string): string {
+  try { return new Date(iso).toLocaleDateString('en-CA', { timeZone: 'Asia/Shanghai' }); } catch { return String(iso).slice(0, 10); }
+}
+function runOutputForBrief(r: any): string {
+  const steps = Array.isArray(r?.steps) ? r.steps : [];
+  for (let i = steps.length - 1; i >= 0; i--) {
+    const out = steps[i]?.result?.output;
+    if (steps[i]?.kind === 'llm' && typeof out === 'string' && out.trim()) return out.trim();
+  }
+  return String(r?.goalAssessment?.note || r?.error?.message || r?.summary || '').trim();
+}
+/** 简报一句话：优先目标评估的短摘要；否则用最后输出，去 Markdown 符号并只在真正过长时加省略号。 */
+function briefSummaryFor(r: any): string {
+  const note = String(r?.goalAssessment?.note ?? '').trim();
+  const raw = note || runOutputForBrief(r);
+  const flat = raw
+    .replace(/\r?\n+/g, ' ')
+    .replace(/\*\*|__|`/g, '')
+    .replace(/^\s*#+\s*/gm, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const MAX = 180;
+  if (flat.length <= MAX) return flat;
+  return flat.slice(0, MAX - 1).replace(/[，,、；;：:\s]+$/, '') + '…';
+}
+async function buildDailyBrief(service: BotService, day: string) {
+  const bots = await service.list();
+  const lines: any[] = [];
+  const items: any[] = [];
+  // v0.4.0：归档列表用最近 14 天（同一批 runs 顺带聚合，不额外读盘）
+  const dayAgg = new Map<string, { day: string; runs: number; ok: number; failed: number; costCny: number; needHuman: number }>();
+  let runs = 0, ok = 0, failed = 0, costCny = 0, unknownRuns = 0, needHuman = 0;
+  for (const b of bots) {
+    let all: any[] = [];
+    try { all = await service.listRuns(b.id, 500); } catch { all = []; }
+    for (const r of all) {
+      const k = localDayKey(r.startedAt);
+      const bucket = dayAgg.get(k) ?? { day: k, runs: 0, ok: 0, failed: 0, costCny: 0, needHuman: 0 };
+      bucket.runs++;
+      if (r.status === 'success') bucket.ok++;
+      if (r.status === 'failed' || r.status === 'budget_exceeded') bucket.failed++;
+      if (typeof r.usage?.costCny === 'number') bucket.costCny += r.usage.costCny;
+      if (r.status === 'failed' || r.status === 'budget_exceeded' || r.goalAssessment?.needsHuman) bucket.needHuman++;
+      dayAgg.set(k, bucket);
+    }
+    const list = all.filter((r) => localDayKey(r.startedAt) === day);
+    if (!list.length) continue;
+    let bcost = 0, bunknown = 0;
+    for (const r of list) {
+      runs++; if (r.status === 'success') ok++; if (r.status === 'failed' || r.status === 'budget_exceeded') failed++;
+      if (typeof r.usage?.costCny === 'number') bcost += r.usage.costCny; else bunknown++;
+      if (r.status === 'failed' || r.status === 'budget_exceeded' || r.goalAssessment?.needsHuman) {
+        needHuman++;
+        items.push({ botId: b.id, botName: b.name, runId: r.id, status: r.status, message: String(r.error?.message || r.goalAssessment?.note || '需要你看一下').slice(0, 180) });
+      }
+    }
+    costCny += bcost; unknownRuns += bunknown;
+    const last = list[0];
+    lines.push({ botId: b.id, bot: b.name, runs: list.length, costCny: bcost, summary: briefSummaryFor(last), runIds: list.map((r) => r.id) });
+  }
+  const md = ['## ' + day + ' 每日简报', '', '- 运行 ' + runs + ' 次，成功 ' + ok + ' 次，失败 ' + failed + ' 次', '- 已计价花费 ¥' + costCny.toFixed(4) + (unknownRuns ? '（另 ' + unknownRuns + ' 次费用未知，未计入）' : ''), '- 需要你处理：' + needHuman + ' 条', '', ...lines.map((l) => '- ' + l.bot + '：' + l.summary)].join('\n');
+  const recent = [...dayAgg.values()].sort((a, b) => b.day.localeCompare(a.day)).slice(0, 14);
+  return { day, totals: { runs, ok, failed, costCny, unknownRuns, needHuman }, bots: lines, items, markdown: md, recent };
+}
+
 export interface BotApiRoute {
   kind: 'exact';
   path: string;
@@ -226,6 +316,13 @@ export function makeBotApiRoutes(
       fallbackUsed?: boolean;
       note?: string;
     } | null>;
+    /** ⭐ B1：允许的面板 Host（默认 [] = 仅本机；支持 getter 以即时生效） */
+    trustedHosts?: string[] | (() => string[]);
+    /** ⭐ v0.4：运行期覆盖对象（B1/B2/B3）；存在时可读可写 */
+    runtimeConfig?: RuntimeOverrides;
+    homeDir?: string;
+    /** ⭐ v0.4：当前宿主暴露给 Bot 的工具名（用于副作用登记与 CUA 能力探测） */
+    getHostTools?: () => Array<{ name: string }>;
   },
 ): BotApiRoute[] {
   const routes: BotApiRoute[] = [
@@ -324,6 +421,11 @@ export function makeBotApiRoutes(
                 '执行周期必须是合法的 5 段 cron，例如 0 0,12 * * *（留空表示不自动跑）',
               );
             }
+            if (cadencePatch) {
+              const goalForCadence = await service.getGoal(botId).catch(() => undefined);
+              if (!goalForCadence) throw new BotError('INVALID_ARGS', '还没有目标，不能单独设置周期执行');
+              if (goalForCadence.type !== 'standing') throw new BotError('INVALID_ARGS', '一次性目标只手动执行，不支持周期 cadence；如需周期，请先设一个「常驻守护」目标');
+            }
           }
           // v0.3.8：预算从「只读展示」变成可编辑
           if (body?.budget && typeof body.budget === 'object') {
@@ -340,6 +442,28 @@ export function makeBotApiRoutes(
               monthlyCny: monthly,
               onExceed: body.budget.onExceed === 'downgrade' ? 'downgrade' : 'stop',
             };
+          }
+          // ⭐ D2 v1：CUA 授权只接受显式开关 + allowedTools 精确含 cua；默认关。
+          const wantsCaps = body?.capabilities && typeof body.capabilities === 'object';
+          if (typeof body?.allowComputerUse === 'boolean' || typeof body?.allowedTools !== 'undefined' || wantsCaps) {
+            const cur = await service.get(botId);
+            const cap: any = { ...cur.capabilities };
+            if (wantsCaps) {
+              if (typeof body.capabilities.allowComputerUse === 'boolean') cap.allowComputerUse = body.capabilities.allowComputerUse;
+              if (Array.isArray(body.capabilities.allowedTools)) {
+                cap.allowedTools = body.capabilities.allowedTools.filter((x: any) => typeof x === 'string').map((x: string) => x.trim()).filter(Boolean);
+              }
+            }
+            if (typeof body?.allowComputerUse === 'boolean') cap.allowComputerUse = body.allowComputerUse;
+            if (Array.isArray(body?.allowedTools)) {
+              cap.allowedTools = body.allowedTools.filter((x: any) => typeof x === 'string').map((x: string) => x.trim()).filter(Boolean);
+            }
+            if (cap.allowComputerUse === true) {
+              if (!Array.isArray(cap.allowedTools) || !cap.allowedTools.includes('cua')) {
+                throw new BotError('INVALID_ARGS', '开启电脑操作（CUA）需 allowedTools 显式精确包含 cua');
+              }
+            }
+            patch.capabilities = cap;
           }
           if (Object.keys(patch).length === 0 && cadencePatch === undefined) {
           // v0.3.9 刀 3：模型并入同一 POST —— 此前资料/模型/预算要三次请求，
@@ -498,6 +622,7 @@ export function makeBotApiRoutes(
 
           const bot = await service.get(botId);
           const semantic = await service.getSemantic(botId);
+          const memories = await service.listMemories(botId);
           const runs = await service.listRuns(botId, 10);
           const routines = await service.listRoutines(botId);
           const snaps = await service.listSnapshots(botId);
@@ -514,6 +639,7 @@ export function makeBotApiRoutes(
             value: {
               bot,
               semantic,
+              memories,
               runs,
               routines,
               goal,
@@ -943,10 +1069,45 @@ export function makeBotApiRoutes(
           return;
         }
         try {
-          const bot = await service.create({
-            name: String(body.name),
-            role: String(body.role),
-          });
+          // v0.4.0 融合新建窗（真实创建）：名称/职责之外可一次选模型、预算、目标类型与节奏。
+          const name = String(body.name).trim();
+          const role = String(body.role).trim();
+          const cadence = body.cadence ? String(body.cadence).trim() : '';
+          const goalType = body.goalType === 'standing' ? 'standing' : 'one-shot';
+          if (cadence && !isValidCron(cadence)) throw new BotError('INVALID_ARGS', '执行周期不是合法 5 段 cron');
+          if (cadence && goalType !== 'standing') throw new BotError('INVALID_ARGS', '一次性目标不支持周期执行；需要每天/每周等周期，请把目标类型设为「常驻守护」');
+          if (cadence && !body.goal) throw new BotError('INVALID_ARGS', '没有目标时不能单独设置周期执行');
+
+          let budget: any;
+          if (body.budget && typeof body.budget === 'object') {
+            const daily = Number(body.budget.dailyCny);
+            const monthly = body.budget.monthlyCny === undefined ? Math.max(100, daily) : Number(body.budget.monthlyCny);
+            if (!Number.isFinite(daily) || daily <= 0 || daily > 1000) throw new BotError('INVALID_ARGS', '每日预算需大于 0 且不超过 1000 元');
+            if (!Number.isFinite(monthly) || monthly < daily || monthly > 10000) throw new BotError('INVALID_ARGS', '每月预算需不小于每日预算且不超过 10000 元');
+            budget = { dailyCny: daily, monthlyCny: monthly, onExceed: body.budget.onExceed === 'downgrade' ? 'downgrade' : 'stop' };
+          }
+
+          let model: any;
+          if (body.model && typeof body.model === 'object' && (body.model.provider || body.model.model)) {
+            const provider = String(body.model.provider ?? '');
+            const modelName = String(body.model.model ?? '');
+            if (!provider || !modelName) throw new BotError('INVALID_ARGS', '选择模型需要同时提供 provider 与 model');
+            const known = (await runAction.getAvailableModels?.()) ?? [];
+            if (known.length > 0) {
+              const hit = known.find((x) => x.provider === provider);
+              if (!hit) throw new BotError('INVALID_ARGS', `当前环境没有 provider「${provider}」`);
+              if (hit.models && hit.models.length > 0 && !hit.models.includes(modelName)) throw new BotError('INVALID_ARGS', `provider「${provider}」下没有模型「${modelName}」。可用：${hit.models.join(', ')}`);
+            }
+            model = { provider, model: modelName, ...(body.model.reasoningEffort ? { reasoningEffort: String(body.model.reasoningEffort) } : {}) };
+          }
+
+          let bot = await service.create({ name, role, ...(budget ? { budget } : {}), ...(model ? { model } : {}) });
+
+          // 兼容只读技能配方：可带 allowedTools（CUA 永不随普通创建启用）
+          const allowedTools = Array.isArray(body.allowedTools)
+            ? body.allowedTools.filter((x: any) => typeof x === 'string' && x !== 'cua' && x !== 'cua_run_code' && !x.startsWith('cua_')).map((x: string) => x.trim()).filter(Boolean)
+            : [];
+          if (allowedTools.length) bot = await service.update(bot.id, { capabilities: { ...bot.capabilities, allowedTools, allowComputerUse: false } });
 
           // 允许建 Bot 时顺手设目标——这才是"一步到位"的体验
           if (body.goal) {
@@ -954,8 +1115,8 @@ export function makeBotApiRoutes(
               `goal_${Math.random().toString(16).slice(2, 10)}`,
               {
                 description: String(body.goal),
-                type: body.goalType === 'standing' ? 'standing' : 'one-shot',
-                cadence: body.cadence ? String(body.cadence) : undefined,
+                type: goalType,
+                cadence: goalType === 'standing' ? (cadence || undefined) : undefined,
               },
               new Date().toISOString(),
             );
@@ -1195,11 +1356,13 @@ export function makeBotApiRoutes(
                 error: r.error,
                 usage: r.usage,
                 modelFallback: r.steps?.[0]?.args?.modelFallback,
+                goalAssessment: r.goalAssessment,
                 outputPreview:
                   typeof r.steps?.[0]?.result?.output === 'string'
                     ? r.steps[0].result.output.slice(0, 50_000)
                     : undefined,
                 stepCount: r.steps?.length ?? 0,
+                dryRunPreviews: r.dryRunPreviews ?? [],
                 steps: (r.steps ?? []).map((s: any) => ({ kind: s.kind, name: s.name })),
                 toolSteps: (r.steps ?? [])
                   .filter((s: any) => s.kind === 'tool')
@@ -1237,8 +1400,10 @@ export function makeBotApiRoutes(
           //    历史记录时，面板永远只能看到最近 20 条，更早的再也翻不到
           //    （分页页数也是按这 20 条算的，所以「第 2 页」其实也不完整）。
           //    现在：limit 只限「每 Bot 取几条」，真实总数另用 total 返回。
-          const limit = Math.min(Math.max(Number(url.searchParams.get('limit')) || 20, 1), 500);
-          const bots = await service.list();
+          const limit = Math.min(Math.max(Number(url.searchParams.get('limit')) || 500, 1), 2000);
+          const botsAll = await service.list();
+          const onlyBot = String(url.searchParams.get('botId') || '');
+          const bots = onlyBot ? botsAll.filter((b) => b.id === onlyBot) : botsAll;
           const runs: any[] = [];
           const byBot: Record<
             string,
@@ -1287,6 +1452,12 @@ export function makeBotApiRoutes(
                 id: r.id,
                 botId: b.id,
                 botName: b.name,
+                goalId: r.goalId,
+                goalEffect: r.goalEffect,
+                goalAssessment: r.goalAssessment,
+                snapshotId: r.snapshotId,
+                snapshotIdAfter: r.snapshotIdAfter,
+                modelFallback: (r as any).steps?.[0]?.args?.modelFallback,
                 status: r.status,
                 trigger: r.trigger,
                 startedAt: r.startedAt,
@@ -1295,14 +1466,23 @@ export function makeBotApiRoutes(
                 error: r.error,
                 usage: r.usage,
                 outputPreview,
+                dryRunPreviews: r.dryRunPreviews ?? [],
                 steps: steps.map((s: any) => {
                   const out = outOf(s);
+                  const toolText = s.kind === 'tool'
+                    ? (typeof s.result === 'string' ? s.result : (typeof s.result?.output === 'string' ? s.result.output : undefined))
+                    : undefined;
                   return {
                     kind: s.kind,
                     name: s.name,
                     durationMs: s.durationMs,
                     blocked: s.blocked,
                     error: s.error,
+                    // P1：展开工具步骤要能看到调用参数与结果预览（原始 result 可能是大段输出，服务端截到 4000 字）。
+                    ...(s.kind === 'tool' && s.args !== undefined ? { args: s.args } : {}),
+                    ...(s.kind === 'tool' && toolText !== undefined
+                      ? { resultPreview: toolText.slice(0, 4000), resultLength: toolText.length }
+                      : {}),
                     // 只带 llm 步骤的 output：工具步骤的 result 可能有几 MB 的 diff
                     ...(s.kind === 'llm' && out !== undefined
                       ? { result: { output: out.slice(0, 50_000) } }
@@ -1313,18 +1493,38 @@ export function makeBotApiRoutes(
             }
           }
           runs.sort((a, b) => String(b.startedAt ?? '').localeCompare(String(a.startedAt ?? '')));
-          const returned = runs.length;
-          const success = runs.filter((r) => r.status === 'success').length;
+          // ⭐ v0.4.0：每日简报的「查看这一天的运行」用 day 过滤（Asia/Shanghai 日界）
+          const dayFilter = String(url.searchParams.get('day') || '');
+          const dayValid = /^\d{4}-\d{2}-\d{2}$/.test(dayFilter);
+          const runsInScope = dayValid ? runs.filter((r) => localDayKey(String(r.startedAt ?? '')) === dayFilter) : runs;
+          // ⭐ v0.4.0：真正的服务端分页（page / pageSize）。
+          //   旧接口把「每 Bot 取多少」当分页，导致 UI 只能拉长列表；
+          //   现在显式传 pageSize 时只回传当页，total 仍是磁盘真实总数。
+          const pageSizeRaw = Number(url.searchParams.get('pageSize'));
+          const pageSize = Number.isFinite(pageSizeRaw) && pageSizeRaw > 0 ? Math.min(Math.floor(pageSizeRaw), 100) : 0;
+          const totalPages = pageSize ? Math.max(1, Math.ceil(runsInScope.length / pageSize)) : 1;
+          const pageRaw = Number(url.searchParams.get('page'));
+          const page = pageSize ? Math.min(Math.max(Number.isFinite(pageRaw) && pageRaw > 0 ? Math.floor(pageRaw) : 1, 1), totalPages) : 1;
+          const allRuns = runsInScope.slice();
+          const pageRuns = pageSize ? allRuns.slice((page - 1) * pageSize, page * pageSize) : allRuns;
+          const returned = allRuns.length;
+          const success = allRuns.filter((r) => r.status === 'success').length;
           writeJson(res, 200, {
             ok: true,
             value: {
-              runs,
+              runs: pageRuns,
+              page: pageSize ? page : undefined,
+              pageSize: pageSize || undefined,
+              pages: pageSize ? totalPages : undefined,
+              pageTotal: pageSize ? allRuns.length : undefined,
               byBot,
               // ⭐ total = 磁盘上的真实总条数；returned = 本次实际回传的条数。
               //    前端据此显示「共 N 条」，并在 N > returned 时提供「加载更多」，
               //    而不是像旧版那样把 20 当成总数、让更早的记录永远翻不到。
-              total: grandTotal,
-              returned,
+              total: dayValid ? allRuns.length : grandTotal,
+              day: dayValid ? dayFilter : undefined,
+              returned: pageSize ? Math.min(pageSize, Math.max(0, allRuns.length - (page - 1) * pageSize)) : returned,
+              loaded: returned,
               limit,
               truncated: grandTotal > returned,
               health: {
@@ -1499,15 +1699,16 @@ export function makeBotApiRoutes(
         try {
           const goal = await service.getGoal(String(body.botId));
           if (!goal) throw new BotError('GOAL_NOT_FOUND', '没有目标');
-          if (goal.status !== 'blocked') {
+          if (goal.status !== 'blocked' && goal.status !== 'awaiting_review') {
             throw new BotError(
               'GOAL_INVALID_TRANSITION',
-              `当前状态是 ${goal.status}，不是卡住，无需解除`,
+              `当前状态是 ${goal.status}，不是卡住 / 待你查看，无需解除`,
             );
           }
           const note = String(body.note ?? '').trim();
+          const wasReview = goal.status === 'awaiting_review';
           const next = transitionGoal(goal, 'active', 'human', new Date().toISOString(), {
-            progress: note ? `已解除阻塞：${note}` : '已解除阻塞，继续执行',
+            progress: note ? (wasReview ? `已查看：${note}` : `已解除阻塞：${note}`) : (wasReview ? '已查看，继续巡检' : '已解除阻塞，继续执行'),
             needsHuman: false,
           });
           await service.saveGoal(String(body.botId), next);
@@ -1663,19 +1864,171 @@ export function makeBotApiRoutes(
         }
       },
     },
+    // ----------------------------------------------------------
+    // A3 · 每日简报 + 归档（按 Asia/Shanghai 日界聚合）
+    // ----------------------------------------------------------
+    { kind: 'exact', path: `${API_PREFIX}/brief`, handler: async (req, res) => {
+      if (req.method !== 'GET') { writeJson(res, 405, { ok: false, code: 'METHOD_NOT_ALLOWED' }); return; }
+      try {
+        const url = new URL(String(req.url || '/'), 'http://localhost');
+        const day = String(url.searchParams.get('day') || localDayKey(new Date().toISOString())).slice(0, 10);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new BotError('INVALID_ARGS', 'day 必须是 YYYY-MM-DD');
+        const brief = await buildDailyBrief(service, day);
+        const archivePath = path.join(service.homeDir, 'reports', day.slice(0, 7), day + '.md');
+        if (url.searchParams.get('archive') !== '0') { await fsp.mkdir(path.dirname(archivePath), { recursive: true }); await fsp.writeFile(archivePath, brief.markdown, 'utf8'); }
+        writeJson(res, 200, { ok: true, value: { ...brief, archivePath } });
+      } catch (e) { writeError(res, e); }
+    } },
+    // A5 · 首跑漏斗 JSONL（本地、不上传）
+    { kind: 'exact', path: `${API_PREFIX}/funnel`, handler: async (req, res) => {
+      const file = path.join(service.homeDir, 'diagnostics', 'funnel.jsonl');
+      try {
+        if (req.method === 'GET') {
+          let events: any[] = [];
+          try { events = fs.readFileSync(file, 'utf8').split(/\r?\n/).filter(Boolean).map((l) => JSON.parse(l)); } catch { events = []; }
+          writeJson(res, 200, { ok: true, value: { events } }); return;
+        }
+        if (req.method !== 'POST') { writeJson(res, 405, { ok: false, code: 'METHOD_NOT_ALLOWED' }); return; }
+        const body: any = await readJsonBody(req);
+        const allowed = ['panel_opened', 'template_selected', 'bot_created', 'first_dryrun', 'first_realrun'];
+        const ev = String(body?.event ?? body?.ev ?? '');
+        if (!allowed.includes(ev)) throw new BotError('INVALID_ARGS', '未知的漏斗事件');
+        await fsp.mkdir(path.dirname(file), { recursive: true });
+        await fsp.appendFile(file, JSON.stringify({ ev, at: new Date().toISOString(), ...(body?.meta && typeof body.meta === 'object' ? { meta: body.meta } : {}) }) + '\n', 'utf8');
+        writeJson(res, 200, { ok: true, value: { recorded: ev } });
+      } catch (e) { writeError(res, e); }
+    } },
+    // ----------------------------------------------------------
+    // A4 · 配方导出 / 导入（未知字段忽略；CUA 授权永不随配方导入）
+    // ----------------------------------------------------------
+    { kind: 'exact', path: `${API_PREFIX}/pack/export`, handler: async (req, res) => {
+      if (req.method !== 'GET') { writeJson(res, 405, { ok: false, code: 'METHOD_NOT_ALLOWED' }); return; }
+      try {
+        const url = new URL(String(req.url || '/'), 'http://localhost');
+        const botId = String(url.searchParams.get('botId') || '');
+        const bot = await service.get(botId);
+        const goal = await service.getGoal(botId).catch(() => undefined);
+        const pack: any = { kind: 'dsh-bot-pack', version: 1, bot: { name: bot.name, role: bot.role, goal: goal?.description || '', cadence: goal?.type === 'standing' ? (goal?.cadence || '') : '', goalType: goal?.type || 'standing', budget: { dailyCny: bot.budget.dailyCny, monthlyCny: bot.budget.monthlyCny, onExceed: bot.budget.onExceed }, model: { provider: bot.model.provider, model: bot.model.model, reasoningEffort: bot.model.reasoningEffort }, allowedTools: Array.isArray(bot.capabilities.allowedTools) ? bot.capabilities.allowedTools.filter((x) => x !== 'cua' && x !== 'cua_run_code') : undefined, systemPromptExtra: bot.systemPromptExtra || '' } };
+        writeJson(res, 200, { ok: true, value: { yaml: stringifyYaml(pack), fileName: (bot.name || 'bot').replace(/[^a-z0-9\u4e00-\u9fff_-]+/gi, '-') + '.botpack.yaml' } });
+      } catch (e) { writeError(res, e); }
+    } },
+    { kind: 'exact', path: `${API_PREFIX}/pack/import`, handler: async (req, res) => {
+      if (req.method !== 'POST') { writeJson(res, 405, { ok: false, code: 'METHOD_NOT_ALLOWED' }); return; }
+      try {
+        const body: any = await readJsonBody(req);
+        const raw: any = parseYaml(String(body?.yaml ?? ''));
+        if (!raw || raw.kind !== 'dsh-bot-pack' || !raw.bot || typeof raw.bot !== 'object') throw new BotError('INVALID_ARGS', '不是有效的 dsh-bot-pack 配方');
+        const b: any = raw.bot;
+        const name = String(b.name ?? '').trim().slice(0, 40), role = String(b.role ?? '').trim().slice(0, 400);
+        if (!name || !role) throw new BotError('INVALID_ARGS', '配方缺少 bot.name 或 bot.role');
+        const daily = Number(b.budget?.dailyCny ?? 5), monthly = Number(b.budget?.monthlyCny ?? 100);
+        if (!Number.isFinite(daily) || daily <= 0 || daily > 1000) throw new BotError('INVALID_ARGS', '配方每日预算超过上限（0–1000）');
+        if (!Number.isFinite(monthly) || monthly < daily || monthly > 10000) throw new BotError('INVALID_ARGS', '配方每月预算超过上限（需 >= 每日且 <= 10000）');
+        const cadence = String(b.cadence ?? '').trim();
+        if (cadence && !isValidCron(cadence)) throw new BotError('INVALID_ARGS', '配方执行周期不是合法 5 段 cron');
+        const allowed = Array.isArray(b.allowedTools) ? b.allowedTools.filter((x: any) => typeof x === 'string' && x !== 'cua' && x !== 'cua_run_code' && !x.startsWith('cua_')).map((x: string) => x.trim()).filter(Boolean) : [];
+        const ignoredKeys = Object.keys(raw).filter((k) => !['kind', 'version', 'bot'].includes(k)).concat(Object.keys(b).filter((k) => !['name', 'role', 'goal', 'cadence', 'goalType', 'budget', 'model', 'allowedTools', 'systemPromptExtra'].includes(k)));
+        const packGoalType = (b.goalType === 'standing' ? 'standing' : 'one-shot') as 'standing' | 'one-shot';
+        if (cadence && packGoalType !== 'standing') throw new BotError('INVALID_ARGS', '配方里的目标类型是一次性，不能带周期 cadence；改为 goalType: standing 或移除 cadence');
+        const preview = { name, role, goal: String(b.goal ?? ''), cadence: packGoalType === 'standing' ? cadence : '', goalType: packGoalType, budget: { dailyCny: daily, monthlyCny: monthly, onExceed: (b.budget?.onExceed === 'downgrade' ? 'downgrade' : 'stop') as 'stop' | 'downgrade' }, allowedTools: allowed, ignoredKeys: [...new Set(ignoredKeys)], allowComputerUse: false };
+        if (body?.confirm !== true) { writeJson(res, 200, { ok: true, value: { preview, created: false } }); return; }
+        const created = await service.create({ name, role, budget: { dailyCny: daily, monthlyCny: monthly, onExceed: preview.budget.onExceed }, systemPromptExtra: String(b.systemPromptExtra ?? '') });
+        if (allowed.length) await service.update(created.id, { capabilities: { ...created.capabilities, allowedTools: allowed, allowComputerUse: false } });
+        let goal: any;
+        if (preview.goal) { goal = createGoal('goal_' + Date.now().toString(36), { description: preview.goal, type: preview.goalType, cadence: preview.goalType === 'standing' ? (cadence || undefined) : undefined }, new Date().toISOString()); await service.saveGoal(created.id, goal); }
+        writeJson(res, 200, { ok: true, value: { preview, created: true, bot: created, goal } });
+      } catch (e) { writeError(res, e); }
+    } },
+    // ----------------------------------------------------------
+    // v0.4.0 · 高级配置（B1 / B2 / B3）读取与覆盖层写入
+    // ----------------------------------------------------------
+    { kind: 'exact', path: `${API_PREFIX}/config`, handler: async (req, res) => {
+      try {
+        const rt = runAction.runtimeConfig ?? {};
+        if (req.method === 'GET') {
+          const hostTools = (() => { try { return runAction.getHostTools?.() ?? []; } catch { return []; } })();
+          const names = new Set(hostTools.map((t) => t.name));
+          const registered = [...names].filter((n) => !!TOOL_SIDE_EFFECTS[n] || !!rt.toolSideEffects?.[n]);
+          const cuaVisible = names.has('cua') || names.has('cua_run_code');
+          // P1 / B3：从真实运行记录聚合「没匹配到价格」的模型，设置页才能给出可填写的清单。
+          // RunRecord 不单存模型字段；costNote 是计费层的原文（例：没有 codearts/glm-5.3-flash 的价格数据…）。
+          const unknownMap = new Map<string, { key: string; seen: number; lastSeen?: string; sampleNote?: string }>();
+          try {
+            for (const b of await service.list()) {
+              for (const r of await service.listRuns(b.id, 500)) {
+                if (r.usage?.costKind !== 'unknown') continue;
+                const note = String(r.usage?.costNote ?? '');
+                const hit = note.match(/没有\s+(.+?)\s+的价格数据/);
+                const key = hit ? hit[1] : (note || '未知模型');
+                const cur = unknownMap.get(key) ?? { key, seen: 0, sampleNote: note };
+                cur.seen += 1;
+                if (!cur.lastSeen || String(r.startedAt) > cur.lastSeen) cur.lastSeen = r.startedAt;
+                unknownMap.set(key, cur);
+              }
+            }
+          } catch { /* 聚合失败不影响配置读取 */ }
+          const unknownPrices = [...unknownMap.values()].sort((a, b) => b.seen - a.seen);
+          writeJson(res, 200, { ok: true, value: {
+            trustedHosts: rt.trustedHosts ?? [],
+            toolSideEffects: rt.toolSideEffects ?? {},
+            pricing: rt.pricing ?? {},
+            freeModels: rt.freeModels ?? [],
+            unknownPricePolicy: rt.unknownPricePolicy ?? 'warn',
+            hostTools: hostTools.map((t) => ({ name: t.name, effect: sideEffectOf(t.name), registered: !!TOOL_SIDE_EFFECTS[t.name] || !!rt.toolSideEffects?.[t.name] })),
+            registeredCount: registered.length,
+            unregisteredCount: Math.max(0, names.size - registered.length),
+            unknownPrices,
+            cua: { visibleToBot: cuaVisible, tools: hostTools.map((t) => t.name).filter((n) => n === 'cua' || n === 'cua_run_code' || n.startsWith('cua_')) },
+          } });
+          return;
+        }
+        if (req.method !== 'POST') { writeJson(res, 405, { ok: false, code: 'METHOD_NOT_ALLOWED' }); return; }
+        const body: any = await readJsonBody(req);
+        if (body?.confirm !== true) throw new BotError('CONFIRM_REQUIRED', '修改高级配置必须显式传 confirm: true');
+        const home = runAction.homeDir || process.env.DSH_HOME || '';
+        const current = runAction.runtimeConfig ?? {};
+        const fromFile = home ? readOverrides(home) : {};
+        const patchIn = sanitizeOverrides({
+          ...fromFile,
+          ...(Array.isArray(body?.trustedHosts) ? { trustedHosts: body.trustedHosts } : {}),
+          ...(body?.toolSideEffects && typeof body.toolSideEffects === 'object' ? { toolSideEffects: { ...(fromFile.toolSideEffects ?? {}), ...body.toolSideEffects } } : {}),
+          ...(body?.pricing && typeof body.pricing === 'object' ? { pricing: { ...(fromFile.pricing ?? {}), ...body.pricing } } : {}),
+          ...(Array.isArray(body?.freeModels) ? { freeModels: body.freeModels } : {}),
+          ...(body?.unknownPricePolicy ? { unknownPricePolicy: body.unknownPricePolicy } : {}),
+        });
+        if (home) await writeOverrides(home, patchIn);
+        // 插件配置（cordis.patch.yml）作为底座，覆盖层在其上生效
+        const merged = mergeOverrides({ ...(current as any), pricing: current.pricing, freeModels: current.freeModels, toolSideEffects: current.toolSideEffects, trustedHosts: current.trustedHosts }, patchIn);
+        Object.assign(current, merged);
+        configureToolSideEffects(merged.toolSideEffects);
+        writeJson(res, 200, { ok: true, value: { applied: true, ...merged } });
+      } catch (e) { writeError(res, e); }
+    } },
   ];
 
   // ⭐ 本地来源守卫：面板 API 无鉴权（刻意绕开了带鉴权的 /api 网关），
   //    必须挡住跨站请求（CSRF）与 DNS rebinding——本机恶意网页可以
   //    对 localhost 发起 POST 触发真实执行/删 Bot/回滚。
+  const resolveHosts = (): string[] => {
+    const v = runAction.trustedHosts;
+    return typeof v === 'function' ? v() : (v ?? []);
+  };
   return routes.map((r) => ({
     ...r,
     handler: async (req: any, res: any) => {
-      if (!isLocalRequest(req)) {
+      if (!isAllowedRequest(req, resolveHosts())) {
         writeJson(res, 403, {
           ok: false,
           code: 'FORBIDDEN_ORIGIN',
-          message: '面板 API 只接受本机（localhost）请求',
+          message: '面板 API 只接受本机（localhost）或显式 trustedHosts 的同源请求',
+        });
+        return;
+      }
+      if (needsCsrfHeader(req, resolveHosts()) && String(req?.headers?.['x-dsh-bot'] ?? '') !== '1') {
+        writeJson(res, 403, {
+          ok: false,
+          code: 'CSRF_HEADER_REQUIRED',
+          message: '写操作必须带自定义头 X-DSH-Bot: 1',
         });
         return;
       }
@@ -1719,20 +2072,18 @@ async function actOnGoal(
         );
       }
       const desc = String(body.description ?? '');
-      // ⭐ 关键：从描述里识别执行节奏。
-      //    「每过 4 小时给我报告」这句话本来就含有节奏，
-      //    之前完全被忽略，导致目标永远不会自动跑。
-      const cadence = body.cadence
-        ? String(body.cadence)
-        : parseCadence(desc);
+      // 目标类型决定时间形态：standing 可带周期；one-shot 只手动，不自动重复调度。
+      // 未明确指定类型时：能识别/显式给出周期才推断为 standing，否则 one-shot。
+      const detected = body.cadence !== undefined ? String(body.cadence ?? '').trim() : (parseCadence(desc) ?? '');
+      const explicitType = body.goalType === 'standing' || body.goalType === 'one-shot' ? body.goalType : '';
+      const goalType: 'standing' | 'one-shot' = explicitType || (detected ? 'standing' : 'one-shot');
+      if (detected && !isValidCron(detected)) throw new BotError('INVALID_ARGS', '执行周期必须是合法的 5 段 cron');
+      if (goalType === 'one-shot' && body.cadence) throw new BotError('INVALID_ARGS', '一次性目标不支持周期执行；需要周期请把目标类型设为「常驻守护」');
+      const cadence = goalType === 'standing' ? (detected || undefined) : undefined;
 
       const goal = createGoal(
         newId('goal'),
-        {
-          description: desc,
-          type: body.goalType === 'standing' ? 'standing' : 'one-shot',
-          cadence,
-        },
+        { description: desc, type: goalType, cadence },
         nowIso(),
       );
       await service.saveGoal(botId, goal);
@@ -1824,7 +2175,3 @@ async function archiveGoalFor(
   await service.clearGoal(botId);
   return archive;
 }
-
-
-
-

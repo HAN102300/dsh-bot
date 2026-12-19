@@ -121,9 +121,20 @@ export function isPeakHour(now: Date = new Date()): boolean {
   );
 }
 
-/** 某个 provider/model 是否明显是免费的 */
-export function isFreeModel(provider: string, model: string): boolean {
+export interface CustomCostConfig {
+  pricing?: Record<string, Pricing>;
+  freeModels?: string[];
+}
+
+function globMatch(pattern: string, value: string): boolean {
+  const re = new RegExp('^' + String(pattern).replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.') + '$', 'i');
+  return re.test(value);
+}
+
+/** 某个 provider/model 是否明显是免费的（含 B3 用户配置通配符） */
+export function isFreeModel(provider: string, model: string, freeModels?: string[]): boolean {
   const s = `${provider}/${model}`;
+  if ((freeModels ?? []).some((pat) => globMatch(pat, s) || globMatch(pat, model))) return true;
   return FREE_PATTERNS.some((re) => re.test(s));
 }
 
@@ -149,10 +160,19 @@ export function computeCost(
   model: string,
   usage: { cacheHitTokens: number; cacheMissTokens: number; outputTokens: number },
   now: Date = new Date(),
+  custom?: CustomCostConfig,
 ): CostResult {
   // ① 免费模型
-  if (isFreeModel(provider, model)) {
+  if (isFreeModel(provider, model, custom?.freeModels)) {
     return { cny: 0, kind: 'free', note: '免费模型' };
+  }
+
+  // ①b 用户在 B3 配置的自定义价格（元/百万 token）；优先于内置表
+  const customP =
+    custom?.pricing?.[`${provider}/${model}`] ?? custom?.pricing?.[`${provider}/${model}:peak`] ?? custom?.pricing?.[`${provider}/${model}:idle`] ?? custom?.pricing?.[model];
+  if (customP && [customP.inHit, customP.inMiss, customP.out].every((n) => Number.isFinite(n) && n >= 0)) {
+    const cny = (usage.cacheHitTokens * customP.inHit + usage.cacheMissTokens * customP.inMiss + usage.outputTokens * customP.out) / 1_000_000;
+    return { cny, kind: 'exact', note: '自定义价格' };
   }
 
   // ② 查表（先带 provider，再退化到只按 model）
@@ -258,7 +278,7 @@ export function describeLlmError(e: any): string {
  *
  *    现在：任何非预期 chunk 都记录下来，出错时一并抛出。
  */
-export function createLlmInvoker(ctx: any) {
+export function createLlmInvoker(ctx: any, customCost?: CustomCostConfig & { pricing?: Record<string, Pricing> }) {
   return async function invoke(input: LlmCallInput): Promise<LlmCallOutput> {
     const llm = ctx?.llm;
     if (!llm?.stream) {
@@ -548,7 +568,7 @@ export function createLlmInvoker(ctx: any) {
       cacheHitTokens,
       cacheMissTokens,
       outputTokens,
-    });
+    }, new Date(), customCost);
 
     return {
       notes: notes.length ? notes : undefined,
@@ -776,7 +796,6 @@ function unwrapToolResult(res: any): unknown {
   }
   return res;
 }
-
 
 
 

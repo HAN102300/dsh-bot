@@ -243,7 +243,7 @@ export class Scheduler {
           } catch {
             goal = undefined;
           }
-          if (!goal || goal.id !== p.goalId || goal.status !== 'active') {
+          if (!goal || goal.id !== p.goalId || (goal.status !== 'active' && goal.status !== 'awaiting_review')) {
             continue;
           }
           fires.push(this.pendingToFire(p, true));
@@ -355,7 +355,8 @@ export class Scheduler {
         goal = undefined;
       }
 
-      if (goal?.cadence && goal.status === 'active') {
+      // 常驻守护才有周期调度；一次性目标只手动触发，即使历史数据残留 cadence 也不得自动重复跑。
+      if (goal?.type === 'standing' && goal?.cadence && (goal.status === 'active' || goal.status === 'awaiting_review')) {
         let cron: CronFields | undefined;
         try {
           cron = parseCron(goal.cadence);

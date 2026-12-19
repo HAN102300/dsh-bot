@@ -1,0 +1,262 @@
+#!/usr/bin/env node
+/**
+ * v0.4.0 三处用户布局要求的渲染断言（假 React + 真实组件树）：
+ *   1) 单 Bot 一行；2+ Bot 双列；
+ *   2) 运行历史是真分页（页码 + 上一页/下一页），不再出现「加载更早的记录」；
+ *   3) 每日简报两块卡等高、栅格有间距（alignItems:stretch + gap），不是贴在一起。
+ *
+ * 只做组件树与内联样式断言，不需要浏览器；真实视觉仍需真机截图。
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import url from 'node:url';
+import vm from 'node:vm';
+
+const __dirname = path.dirname(url.fileURLToPath(import.meta.url));
+const lib = path.join(__dirname, '..', 'lib', 'client.js');
+if (!fs.existsSync(lib)) { console.error('❌ 先 npm run build'); process.exit(1); }
+const code = fs.readFileSync(lib, 'utf8');
+const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
+
+const registrations = [];
+const sandbox = {
+  window: { __ModuleLoader__: { load: (def) => registrations.push(def) } },
+  console, URLSearchParams,
+  document: { createElement: () => ({ setAttribute() {}, textContent: '', style: {} }), head: { appendChild() {} } },
+  fetch: async () => ({ ok: true, json: async () => ({ ok: true, value: {} }) }),
+};
+vm.createContext(sandbox);
+vm.runInContext(code, sandbox, { filename: 'client.js' });
+if (!registrations.length) { console.error('❌ 没有注册'); process.exit(1); }
+
+function makeReact(queue = []) {
+  let qi = 0;
+  return {
+    createElement: (type, props, ...children) => ({ type, props, children }),
+    useState: (init) => { const i = qi++; return [i < queue.length ? queue[i] : init, () => {}]; },
+
+    useEffect: () => {},
+    useCallback: (f) => f,
+    useMemo: (f) => f(),
+    useRef: (v) => ({ current: v }),
+  };
+}
+function flatten(node, out = []) {
+  if (node == null || node === false) return out;
+  if (Array.isArray(node)) { for (const c of node) flatten(c, out); return out; }
+  if (typeof node === 'object') {
+    out.push(node);
+    if (typeof node.type === 'function') {
+      const kids = node.children.length === 1 ? node.children[0] : (node.children.length ? node.children : undefined);
+      flatten(node.type({ ...(node.props ?? {}), ...(kids !== undefined ? { children: kids } : {}) }), out);
+    } else if (Array.isArray(node.children)) for (const c of node.children) flatten(c, out);
+  }
+  return out;
+}
+function renderMain(queue, bot, detail) {
+  const reg = [];
+  const mod = registrations[0].factory((name) => {
+    if (name === 'react') return makeReact(queue);
+    throw new Error('unexpected require: ' + name);
+  });
+  mod.apply({ slots: { inject: (_n, f) => f(), register: (o, c) => reg.push({ o, c }) } });
+  const main = reg.find((r) => r.o?.name === 'main');
+  if (!main) throw new Error('没有注册 main 面板');
+  return flatten(main.c());
+}
+function textOf(flat) { return JSON.stringify(flat.map((n) => n.children)); }
+function hasClass(flat, cls) { return flat.filter((n) => typeof n.props?.className === 'string' && n.props.className.includes(cls)); }
+function exactClass(flat, cls) { return flat.filter((n) => typeof n.props?.className === 'string' && n.props.className.split(/\s+/).includes(cls)); }
+
+let failures = 0;
+const check = (cond, msg) => { if (cond) console.log('  ✅ ' + msg); else { failures++; console.error('  ❌ ' + msg); } };
+
+const now = new Date().toISOString();
+function mkBot(id, name) {
+  return {
+    id, name, role: '抓下载量与 stars', createdAt: now, runCount: 15, todayCostCny: 0.0136,
+    lastRunAt: now, lastRunStatus: 'success', goalDescription: '每天 00:00 查一次',
+    goalStatus: 'active', goalType: 'standing', pendingConfirmCount: 0, proposedCount: 0,
+    blocked: false, memoryCount: 12, snapshotCount: 3,
+  };
+}
+const one = mkBot('bot_a', '单行哨兵');
+const two = mkBot('bot_b', '第二只');
+const dataOf = (bots) => ({ bots, stats: { botCount: bots.length, todayCostCny: 0.0136, runTotal: 15 }, heartbeat: { lastBeatAt: now, staleMs: 0, isStale: false } });
+// PackImportButtonV04 在头部消耗 6 个 useState：usePackActions(preview/yaml/err) + open/localErr/reading。
+// 之后才是 ConsoleRuns / DailyBrief 的额外 state；占位让队列仍对齐真实组件顺序。
+const baseQueue = (tab, bots, sel, runsTab = 'history', extra = []) => [tab, false, dataOf(bots), sel, null, false, '', '', null, null, runsTab, '', null, '', '', false, '', false, ...extra];
+
+console.log('① 概览栅格：单 Bot 一行 / 多 Bot 双列');
+{
+  const flat1 = renderMain(baseQueue('bots', [one], 'bot_a'));
+  const grid1 = hasClass(flat1, '-c-botgrid')[0];
+  check(!!grid1, '单 Bot 概览出现 botgrid');
+  check(String(grid1?.props?.style?.gridTemplateColumns ?? '').startsWith('repeat(1'), '单 Bot 栅格是 1 列（一行布局）');
+  check(exactClass(flat1, 'dsh-bot-c-botcard').length === 1, '单 Bot 只渲染一张卡');
+  const flat2 = renderMain(baseQueue('bots', [one, two], 'bot_a'));
+  const grid2 = hasClass(flat2, '-c-botgrid')[0];
+  check(String(grid2?.props?.style?.gridTemplateColumns ?? '').startsWith('repeat(2'), '两个 Bot 自动切双列');
+  check(exactClass(flat2, 'dsh-bot-c-botcard').length === 2, '两个 Bot 渲染两张卡');
+  check(!!hasClass(flat2, '-c-overview-head')[0], '概览头部存在（今天 N 个 Bot 正在自己跑）');
+  const textOne = textOf(flat1);
+  check(textOne.includes('看今天的简报'), '实机 Hero 恢复「看今天的简报」快捷入口');
+  check(flat1.some((n) => n.props?.style?.marginLeft === 'auto' && n.props?.style?.display === 'flex'), 'Hero 操作组右对齐（marginLeft:auto）');
+}
+
+console.log('①-b 概览卡必须读真实 cadence 与快照数（P0 · F1/F2）');
+{
+  // 实拍 bug：BotGrid 读不存在的 b.goal.cadence 显示「不自动执行」；读不存在的
+  // b.snapshotCount 显示「快照 0」。回归：/overview 的 BotSummary 明确带这两字段。
+  const b = { ...one, goalCadence: '0 0 * * 2,4,6', snapshotCount: 10, snapshotNonEmptyCount: 0 };
+  const flat = renderMain(baseQueue('bots', [b], 'bot_a'));
+  const text = textOf(flat);
+  check(text.includes('节奏：每 周二、周四、周六 的 00:00 执行'), '概览卡显示真实执行节奏，而不是「不自动执行」');
+  check(text.includes('记忆 12 条 · 快照 10 个（全空）'), '概览卡显示真实快照总数（含全空快照）');
+  check(!text.includes('节奏：不自动执行'), '有真实 goalCadence 时不再出现旧误报');
+  const noGoal = { ...one, snapshotCount: 0 };
+  const fallback = textOf(renderMain(baseQueue('bots', [noGoal], 'bot_a')));
+  check(fallback.includes('节奏：不自动执行'), '无目标/无节奏时才回退「不自动执行」');
+  check(fallback.includes('记忆 12 条 · 快照 0 个'), '没有快照时才显示 0');
+}
+
+console.log('② 运行历史：真分页，无「加载更早」');
+{
+  const runs = Array.from({ length: 10 }, (_, i) => ({
+    id: 'run_' + i, botId: 'bot_a', botName: one.name, status: i === 3 ? 'failed' : 'success',
+    trigger: 'goal', startedAt: now, endedAt: now, dryRun: false,
+    usage: { costCny: 0.0069, costKind: 'exact' },
+  }));
+  const queue = baseQueue('runs', [one], 'bot_a', 'history', [runs, { successRate: 0.9, sample: 9 }, 'all', 1, 25, 3, '']);
+  const flat = renderMain(queue);
+  const text = textOf(flat);
+  check(!!hasClass(flat, '-c-pager')[0], '出现分页器（-c-pager）');
+  check(text.includes('上一页') && text.includes('下一页'), '有上一页 / 下一页');
+  check(text.includes('第 1 / 3 页'), '页码状态显示 1 / 3');
+  check(!text.includes('加载更早'), '不再出现「加载更早的记录」');
+  check(exactClass(flat, 'dsh-bot-c-run').length === 10, '当前页只渲染 10 条');
+  check(text.includes('共 25 条'), '显示服务端真实总数 25');
+}
+
+console.log('③ 每日简报：两块卡等高、有间距');
+{
+  const brief = {
+    day: '2026-12-17',
+    totals: { runs: 2, ok: 1, failed: 1, costCny: 0.0067, unknownRuns: 1, needHuman: 1 },
+    items: [{ botId: 'bot_a', botName: one.name, runId: 'run_1', status: 'failed', message: '一次失败，需要你看一下' }],
+    bots: [{ botId: 'bot_a', bot: one.name, runs: 2, costCny: 0.0067, summary: '数据截至 12-16：npm 近 7 天 1072' }],
+    archivePath: 'C:/Users/x/.dsh/bot/reports/2026-12/2026-12-17.md',
+    markdown: '# 简报',
+  };
+  const queue = baseQueue('runs', [one], 'bot_a', 'brief', ['2026-12-17', brief, '']);
+  const flat = renderMain(queue);
+  const text = textOf(flat);
+  check(text.includes('需要你处理'), '渲染「需要你处理」卡');
+  check(text.includes('各 Bot 一句话'), '渲染「各 Bot 一句话」卡');
+  const grid = flat.find((n) => n.props?.style?.gridTemplateColumns === 'minmax(0, 1fr) minmax(0, 1fr)' && n.props?.style?.gap === 14);
+  check(!!grid, '两块卡使用同一栅格 + 14px 间距');
+  check(grid?.props?.style?.alignItems === 'stretch', '栅格 alignItems:stretch（等高）');
+  const cards = flat.filter((n) => n.props?.style?.height === '100%');
+  check(cards.length >= 2, '两张卡都声明 height:100%（等高）');
+}
+
+console.log('④ P1 运行详情：工具展开含参数与结果预览，演习预览可渲染');
+{
+  const dryRun = {
+    id: 'run_dry_fixture', botName: '验证Bot', status: 'success', trigger: 'manual', dryRun: true,
+    startedAt: '2026-12-18T01:00:00.000Z', endedAt: '2026-12-18T01:00:03.000Z',
+    usage: { inputTokens: 12, outputTokens: 8, cacheHitTokens: 0, cacheMissTokens: 12, reasoningTokens: 0, costCny: 0.001, costKind: 'exact' },
+    snapshotId: 'snap_before', goalAssessment: { achieved: false, needsHuman: false, note: '演习未改动目标', nextStep: '确认后再真跑' },
+    steps: [
+      { index: 0, kind: 'llm', name: 'task', durationMs: 10, result: { output: '将会写一份示例文件' } },
+      { index: 1, kind: 'tool', name: 'write', durationMs: 12, blocked: { reason: 'dry-run 拦截写文件' }, args: { path: 'notes/example.txt', content: 'hello world' }, resultPreview: '(未执行，无真实输出)', resultLength: 12 },
+    ],
+    dryRunPreviews: [{ tool: 'write', effect: 'local', target: 'notes/example.txt', diff: '+ hello world' }],
+  };
+  const q = baseQueue('bots', [one], 'bot_a');
+  q[9] = dryRun;
+  const flat = renderMain(q);
+  const text = textOf(flat);
+  check(text.includes('演习预览'), '演习弹窗有「演习预览」区块');
+  check(text.includes('1 项被拦截的副作用'), '显示被拦截副作用数量');
+  check(text.includes('notes/example.txt') && text.includes('+ hello world'), '显示 diff 与目标文件');
+  check(text.includes('调用参数') && text.includes('hello world'), '工具步骤展开含调用参数');
+  check(text.includes('结果预览') && text.includes('未执行，无真实输出'), '工具步骤展开含结果预览');
+}
+
+console.log('⑤ 导入配方：先打开融合三步窗，不再直接弹 file picker');
+{
+  const qPick = baseQueue('bots', [one], 'bot_a');
+  qPick[15] = true; // PackImportButtonV04.open（12 个主 state + 3 个 pack state 之后）
+  const pickFlat = renderMain(qPick);
+  const pickText = textOf(pickFlat);
+  check(pickText.includes('① 选择文件 → ② 预览字段 → ③ 创建'), '初始导入窗显示三步提示');
+  check(pickText.includes('拖入或选择一个 .botpack.yaml。文件是外部输入，只导入白名单字段。'), '初始导入窗有拖放/选择说明');
+  check(pickText.includes('用示例 .botpack.yaml') && pickText.includes('步骤 1 / 3'), '初始导入窗有示例入口与步骤 1/3');
+  check(pickText.includes('超限 budget 会被拒绝；导入后默认 '), '初始导入窗有预算/演习提示');
+  check(!pickFlat.some((n) => n.type === 'button' && JSON.stringify(n.children).includes('确认创建')), '选择文件前没有「确认创建」按钮');
+  check(pickFlat.some((n) => n.type === 'input' && n.props?.type === 'file' && n.props?.style?.display === 'none'), 'file input 只在融合弹窗内隐藏存在');
+
+  const preview = {
+    name: '示例 · 每日情报员', role: '每天整理要点', goal: '每天 08:00 汇总', cadence: '0 8 * * *', goalType: 'standing',
+    budget: { dailyCny: 1, monthlyCny: 10, onExceed: 'stop' }, allowedTools: [], ignoredKeys: ['botId', 'runs', 'memory', 'owner', 'capabilities.allowComputerUse'], allowComputerUse: false,
+  };
+  const qPrev = baseQueue('bots', [one], 'bot_a');
+  qPrev[12] = preview; qPrev[13] = 'kind: dsh-bot-pack'; qPrev[15] = true;
+  const prevText = textOf(renderMain(qPrev));
+  check(prevText.includes('预览通过 · 尚未创建') && prevText.includes('步骤 2 / 3 · 等待确认'), '预览态显示未创建提示与步骤 2/3');
+  check(prevText.includes('已忽略字段：botId, runs, memory, owner, capabilities.allowComputerUse'), '预览显示被忽略的非白名单字段');
+  check(prevText.includes('确认创建') && prevText.includes('重新选择文件…'), '预览态有确认创建与重新选择');
+}
+
+console.log('⑥ 新建 Bot：使用融合宽弹窗（不是旧 FormPanel）');
+{
+  const q = baseQueue('bots', [one], 'bot_a');
+  q[8] = { kind: 'createBot' };
+  const flat = renderMain(q);
+  const text = textOf(flat);
+  check(hasClass(flat, '-c-newbot-grid').length === 1, '新建 Bot 使用 -c-newbot-grid 融合表单');
+  for (const label of ['名称', '模型', '职责', '目标', '目标类型', '执行周期', '每日预算上限（¥）', '所需工具']) {
+    check(text.includes(label), '新窗字段存在：' + label);
+  }
+  check(text.includes('例如：服务监控') && text.includes('一句话说清它替你做什么'), '名称/职责占位文案为融合稿内容');
+  const cadGroup = flat.find((n) => n.props?.role === 'group' && n.props?.['aria-label'] === '执行周期模式');
+  check(!!cadGroup && ['每 N 小时', '每天', '每周', '不自动跑'].every((x) => JSON.stringify(cadGroup.children).includes(x)), '周期为四档融合分段控件');
+  check(text.includes('0 9 * * *') && text.includes('每天 09:00 执行一次'), '默认每天 09:00 并显示人话与 cron');
+  check(text.includes('先给它起个名字'), '缺名称时显示可行动提示');
+  check(flat.some((n) => n.type === 'button' && n.props?.disabled === true && JSON.stringify(n.children).includes('创建')), '未填完时创建按钮禁用');
+  check(text.includes('save') === false && text.includes('保存后默认') && text.includes('dry-run'), '显示 dry-run 提示');
+  check(text.includes('CUA 授权保持关闭'), '如实说明 CUA 保持关闭');
+
+  const rec = { name: '服务监控', role: '定时检查站点可用性并报告状态码与耗时', goal: '每轮检查 {URL} 是否可访问；不可访问时说明状态码与耗时，不要重试。', goalType: 'standing', cadence: '0 */4 * * *', tools: ['http_get'] };
+  const qr = baseQueue('bots', [one], 'bot_a');
+  qr[8] = { kind: 'createBot', prefill: rec };
+  qr.push(rec.name, rec.role, rec.goal, rec.goalType, 'hours', 4, '09:00', [1], '', '1.00');
+  const rf = renderMain(qr);
+  const rt = textOf(rf);
+  check(rt.includes('用「服务监控」开始') && rt.includes('配方预填'), '配方预填显示标题与配方预填 pill');
+  check(rt.includes('http_get') && rt.includes('配方声明'), '配方所需工具以只读 chip 显示');
+  check(rt.includes('还有 1 个占位符没填：{URL}'), '占位符未填时阻止创建并明确提示');
+  check(rf.some((n) => n.type === 'button' && n.props?.disabled === true && JSON.stringify(n.children).includes('创建')), '配方未填空时创建按钮禁用');
+
+  // 用户指出：常驻守护与一次性不能共用固定周期控件。一次性不渲染周期模式/下次/cron。
+  check(!!cadGroup && text.includes('常驻守护 · 按周期反复执行'), '常驻守护才显示周期控件与身份说明');
+  // 概览卡同样按类型：历史 one-shot 残留 cadence 也不能显示为有周期
+  const legacyOs = { ...one, goalType: 'one-shot', goalCadence: '0 9 * * *' };
+  const osText = textOf(renderMain(baseQueue('bots', [legacyOs], 'bot_a')));
+  check(osText.includes('节奏：仅手动执行（一次性）') && !osText.includes('节奏：每天'), '概览卡一次性目标显示仅手动，即使历史数据残留 cadence');
+  const oneShotPrefill = { name: '一次性整理', role: '只整理一次文件', goal: '把下载目录整理成一份清单', goalType: 'one-shot', cadence: '0 9 * * *' };
+  const qo = baseQueue('bots', [one], 'bot_a');
+  qo[8] = { kind: 'createBot', prefill: oneShotPrefill };
+  const of = renderMain(qo);
+  const ot = textOf(of);
+  check(!of.some((n) => n.props?.role === 'group' && n.props?.['aria-label'] === '执行周期模式'), '一次性目标不渲染周期分段控件');
+  const directText = of.flatMap((n) => Array.isArray(n.children) ? n.children : [n.children]).filter((x) => typeof x === 'string').join('|');
+  check(!directText.includes('每 N 小时') && !directText.includes('0 9 * * *') && !directText.includes('下次 '), '一次性目标不渲染周期/下次时间/cron（即使预填残留 cadence）');
+  check(ot.includes('一次性 · 仅手动执行，不设周期。') && ot.includes('不会每天/每周重复跑'), '一次性目标改为仅手动执行说明');
+  check(!of.some((n) => n.type === 'button' && n.props?.disabled === true && JSON.stringify(n.children).includes('创建')), '一次性字段完整时可创建（不会被隐藏的周期校验阻挡）');
+}
+
+console.log('');
+if (failures) { console.error('FAIL ' + failures); process.exitCode = 1; }
+else console.log('PASS（v0.4 布局断言）');

@@ -84,14 +84,16 @@
          *   · createBot —— 建 Bot（名字 + 职责 + 可选目标）
          */
         function FormPanel({ form, onClose, onSubmit, busy }) {
-          const [name, setName] = React.useState('');
-          const [role, setRole] = React.useState('');
-          const [goal, setGoal] = React.useState('');
+          // v0.4.0 A1：模板配方可以预填；用户仍可改任何字段。
+          const prefill = form.prefill ?? {};
+          const [name, setName] = React.useState(prefill.name ?? '');
+          const [role, setRole] = React.useState(prefill.role ?? '');
+          const [goal, setGoal] = React.useState(prefill.goal ?? '');
           const [note, setNote] = React.useState('');
           const [desc, setDesc] = React.useState('');
-          const [type, setType] = React.useState('one-shot');
+          const [type, setType] = React.useState(prefill.goalType ?? 'one-shot');
           // ⭐ 执行节奏：这一栏决定「持续任务」会不会真的自动跑
-          const [cadence, setCadence] = React.useState('');
+          const [cadence, setCadence] = React.useState(prefill.cadence ?? '');
           const [customTime, setCustomTime] = React.useState('09:00');
           // 模型编辑用
           const [provider, setProvider] = React.useState(form.provider ?? '');
@@ -128,7 +130,10 @@
 
           /** 把选择器状态收敛成最终的 cron */
           const resolvedCadence = () => {
-            if (!cadence) return undefined;
+            // 周期节奏只属于常驻守护；一次性目标无论表单里残留什么都只手动。
+            if (type !== 'standing') return undefined;
+            // 显式空字符串用于覆盖从描述自动识别（用户选择不自动跑）。
+            if (!cadence) return '';
             if (cadence === 'custom') return timeToCron(customTime);
             return cadence;
           };
@@ -379,7 +384,11 @@
                         h('input', {
                           type: 'radio',
                           checked: type === v,
-                          onChange: () => setType(v),
+                          onChange: () => {
+                            setType(v);
+                            if (v === 'one-shot') setCadence('');
+                            else if (!cadence || cadence === 'none') setCadence('0 9 * * *');
+                          },
                           style: { margin: 0, cursor: 'pointer' },
                         }),
                         label,
@@ -393,7 +402,8 @@
                   // 猜不中就静默变成"没有节奏"——用户以为设好了，
                   // 面板却一直警告它会自己停。这种"猜"不该由用户承担。
                   // 现在直接给常用选项 + 精确时间，所见即所得。
-                  h(
+                  type === 'standing'
+                    ? h(
                     'div',
                     { style: { marginTop: 8 } },
                     h(
@@ -468,7 +478,13 @@
                         ? 'Bot 会按这个节奏自己醒来干活，不用你守着'
                         : '⚠️ 不选的话它不会自己跑 —— 只有你点「执行」才动一次',
                     ),
-                  ),
+                  )
+                    : h(
+                        'div',
+                        { style: { marginTop: 8, fontSize: 11, lineHeight: '18px', color: LABEL_3, padding: '8px 10px', border: `1px solid ${BORDER_L2}`, borderRadius: R_SM } },
+                        h('b', { style: { color: LABEL_2 } }, '一次性目标 · 仅手动执行，不设周期。'),
+                        ' 做到完成就等你确认归档；需要定时自动跑，请选择「常驻守护」。',
+                      ),
                 )
               : null,
 

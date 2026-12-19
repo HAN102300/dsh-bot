@@ -33,6 +33,15 @@ export interface DoctorReport {
   checks: DoctorCheck[];
   /** 纯文本版：可直接复制贴 issue */
   text: string;
+  /** v0.4.0：只读运行环境摘要（不含敏感内容，仅诊断用） */
+  env?: {
+    pluginVersion: string;
+    homeDir: string;
+    nodeVersion?: string;
+    loadedAt?: string;
+    expectedTools?: number;
+    registeredCount?: number;
+  };
 }
 
 export interface DoctorInput {
@@ -65,6 +74,18 @@ export async function buildDoctorReport(input: DoctorInput): Promise<DoctorRepor
   const loadedPath = path.join(input.homeDir, '.plugin-loaded.json');
   const statusPath = path.join(input.homeDir, '.client-status.json');
   const crashPath = path.join(input.homeDir, '.plugin-crash.json');
+  // v0.4.0：运行环境摘要（只读、非敏感；供面板「运行环境」卡）
+  const envInfo = (() => {
+    const j = readJson(loadedPath);
+    return {
+      pluginVersion: input.version,
+      homeDir: input.homeDir,
+      nodeVersion: j?.nodeVersion ? String(j.nodeVersion) : undefined,
+      loadedAt: j?.loadedAt ? String(j.loadedAt) : undefined,
+      expectedTools: input.expectedTools,
+      registeredCount: j?.registeredCount != null ? Number(j.registeredCount) : undefined,
+    };
+  })();
 
   // ---------- 1. 宿主注册 ----------
   try {
@@ -197,5 +218,5 @@ export async function buildDoctorReport(input: DoctorInput): Promise<DoctorRepor
       : '\n结论：四层都正常。',
   ].join('\n');
 
-  return { ok: true, checkedAt: new Date().toISOString(), version: input.version, checks, text: lines };
+  return { ok: true, checkedAt: new Date().toISOString(), version: input.version, checks, text: lines, env: envInfo };
 }

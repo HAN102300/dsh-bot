@@ -6,10 +6,12 @@
 
 import {
   BotError,
+  isCuaToolName,
   shouldBlockInDryRun,
   sideEffectOf,
   type GoalState,
   type RunRecord,
+  type DryRunPreview,
   type RunTrigger,
   type StepRecord,
   type RunUsage,
@@ -258,12 +260,26 @@ function matchToolPattern(pattern: string, name: string): boolean {
  *   3. 外部副作用工具（sideEffectOf === 'external'）→ 拒绝（渐进放权）
  */
 export function toolPolicyDenyReason(
-  bot: { capabilities?: { allowedTools?: string[] } } | undefined,
+  bot: { capabilities?: { allowedTools?: string[]; allowComputerUse?: boolean } } | undefined,
   name: string,
 ): string | undefined {
   const allowed = bot?.capabilities?.allowedTools;
   const explicitlyAllowed =
     allowed?.some((pat) => matchToolPattern(pat, name)) ?? false;
+
+  // ⭐ D2 v1：CUA 必须默认关闭 + Bot 显式开关 + allowedTools 精确包含 cua；
+  //    不能靠未配置白名单或 cua* 通配授权。CUA 固定 external，不参与普通 external 豁免。
+  if (isCuaToolName(name)) {
+    if (bot?.capabilities?.allowComputerUse !== true) {
+      return '电脑操作（CUA）默认关闭，需在 Bot 配置中显式开启 allowComputerUse';
+    }
+    if (allowed === undefined || allowed.indexOf(name) < 0) {
+      return 'CUA 必须显式精确列入 allowedTools（未配置或通配符不足）';
+    }
+    if (name !== 'cua') {
+      return 'v0.4 仅支持原始 cua；cua_run_code 程序化 CUA 未在本版开放';
+    }
+  }
 
   if (allowed !== undefined && !explicitlyAllowed) {
     return '不在该 Bot 的工具白名单（allowedTools）里';
@@ -273,6 +289,14 @@ export function toolPolicyDenyReason(
   }
   if (!explicitlyAllowed && sideEffectOf(name) === 'external') {
     return '外部副作用工具默认不授权（可在 Bot 的 allowedTools 里显式放开）';
+  }
+  return undefined;
+}
+
+/** CUA 仅在手动真实运行开放；目标轮 / 定时 / Routine 自动触发的真实执行一律拒绝 */
+function cuaTriggerDeny(name: string, trigger: RunTrigger): string | undefined {
+  if (isCuaToolName(name) && trigger !== 'manual') {
+    return 'v0.4 的 CUA 仅支持手动真实运行（当前触发：' + trigger + '）';
   }
   return undefined;
 }
@@ -354,6 +378,29 @@ function mergeCost(
     };
   }
   return { costCny: av + bv, costKind: 'exact' };
+}
+
+/** A2：把本地写工具的 dry-run 参数转成可读预览（不执行工具） */
+export function buildDryRunPreview(name: string, args: any): DryRunPreview | undefined {
+  const a = args && typeof args === 'object' ? args : {};
+  const effect = sideEffectOf(name);
+  if (effect === 'none') return undefined;
+  const target = a.path ?? a.file_path ?? a.target ?? a.dir;
+  if (name === 'write' || name === 'edit') {
+    const oldText = name === 'edit' ? String(a.old_string ?? a.oldText ?? '') : '';
+    const newText = name === 'edit' ? String(a.new_string ?? a.newText ?? '') : String(a.content ?? a.text ?? '');
+    const lines: string[] = [];
+    for (const line of oldText ? oldText.split(/\r?\n/) : []) lines.push('- ' + line);
+    for (const line of newText ? newText.split(/\r?\n/) : []) lines.push('+ ' + line);
+    let diff = lines.join('\n');
+    const truncated = diff.length > 2000;
+    if (truncated) diff = diff.slice(0, 2000);
+    return { tool: name, effect, target: target ? String(target) : undefined, diff, truncated };
+  }
+  if (name === 'bash' || name === 'pwsh') {
+    return { tool: name, effect, target: target ? String(target) : undefined, note: '命令类工具无法预览影响；请先人工确认命令原文。', diff: String(a.command ?? a.cmd ?? '').slice(0, 2000) };
+  }
+  return { tool: name, effect, target: target ? String(target) : undefined, note: '该工具会修改状态或调用外部资源；演习只拦截，不预演结果。' };
 }
 
 export class RoutineRunner {
@@ -606,6 +653,7 @@ export class RoutineRunner {
       status: 'success',
       steps: [],
       usage: emptyUsage(),
+      dryRunPreviews: [],
     };
 
     // 预算门（运行开始）：存量已越线就直接拒绝，一步都不跑
@@ -667,6 +715,7 @@ export class RoutineRunner {
           // 不可恢复错误集合：凭据缺失/工具不存在/配置错误——重试无意义
           const NON_RETRYABLE = new Set([
             'UNKNOWN_TOOL',
+            'TOOL_NOT_ALLOWED',
             'INVALID_ARGS',
             'UNSUPPORTED_STEP',
             'BOT_NOT_FOUND',
@@ -772,17 +821,35 @@ export class RoutineRunner {
         const args = interpolate(step.args ?? {}, vars);
         stepRecord.args = args;
 
+        // ⭐ D1：显式 Routine 工具步骤与模型工具循环必须走同一个策略门。
+        //   先策略、再 dry-run、最后宿主调用；拒绝时绝不调用 tools.has/call。
+        // 先确认工具真的存在于宿主注册表；不存在时报「工具不存在」比报策略拒绝更准确。
+        if (!this.deps.tools.has(step.tool)) {
+          throw new BotError('UNKNOWN_TOOL' as any, `工具不存在：${step.tool}`);
+        }
+
+        // ⭐ D1：显式 Routine 工具步骤与模型工具循环必须走同一个策略门。
+        //   先策略、再 dry-run、最后宿主调用；拒绝时绝不调用 tools.call。
+        const policyDeny = toolPolicyDenyReason(bot, step.tool) || cuaTriggerDeny(step.tool, flags.trigger);
+        if (policyDeny) {
+          const reason = '[policy] 工具 ' + step.tool + ' 未获授权：' + policyDeny;
+          if (flags.dryRun) {
+            stepRecord.blocked = { reason };
+            vars.steps[step.id] = { result: { policyBlocked: true, reason } };
+            return;
+          }
+          throw new BotError('TOOL_NOT_ALLOWED', reason);
+        }
+
         // ⭐ dry-run 拦截（文案与 dispatchToolUse 共用同一份生成器，issue #5）
         if (flags.dryRun && shouldBlockInDryRun(step.tool)) {
           stepRecord.blocked = {
             reason: this.dryRunReason(step.tool, args),
           };
+          const pv = buildDryRunPreview(step.tool, args);
+          if (pv) { if (!record.dryRunPreviews) record.dryRunPreviews = []; record.dryRunPreviews.push(pv); }
           vars.steps[step.id] = { result: { dryRunBlocked: true } };
           return;
-        }
-
-        if (!this.deps.tools.has(step.tool)) {
-          throw new BotError('UNKNOWN_TOOL' as any, `工具不存在：${step.tool}`);
         }
 
         const result = await this.deps.tools.call(step.tool, args, signal);
@@ -900,6 +967,7 @@ export class RoutineRunner {
       status: 'success',
       steps: [],
       usage: emptyUsage(),
+      dryRunPreviews: [],
     };
 
     // 预算门（运行开始）：与 runRoutine 同一道门——
@@ -944,7 +1012,7 @@ export class RoutineRunner {
     //    默认把工具 schema 传给模型（native 优先），同时保留系统提示里的
     //    工具目录与 ```tool 文本协议作为回退：早期适配器会静默丢弃 tools，
     //    那条路仍要能跑。两条路都产出调用时，按原生优先执行。
-    const toolSchemas = this.selectToolSchemas(bot);
+    const toolSchemas = this.selectToolSchemas(bot).filter((t) => !isCuaToolName(t.name) || flags.trigger === 'manual');
     // issue #8：工具 schema 必须真的传给模型；同时保留文本目录作为回退
     let wireTools = toolSchemas.map(toWireToolSchema);
     const system = buildSystemPrompt(bot, await this.buildPromptContext(botId), {
@@ -1084,7 +1152,7 @@ export class RoutineRunner {
             durationMs: 0,
           };
           const tTool = Date.now();
-          const verdict = await this.dispatchToolUse(bot, u.name, u.input, flags, signal);
+          const verdict = await this.dispatchToolUse(bot, u.name, u.input, flags, signal, record.dryRunPreviews);
           sr.durationMs = Date.now() - tTool;
           if (verdict.blocked) sr.blocked = { reason: verdict.blocked };
           else if (verdict.error) sr.error = verdict.error;
@@ -1365,33 +1433,35 @@ export class RoutineRunner {
    * 前缀并据此调整行为，而不是把拦截伪装成成功。
    */
   private async dispatchToolUse(
-    bot: { capabilities?: { allowedTools?: string[] } },
+    bot: { capabilities?: { allowedTools?: string[]; allowComputerUse?: boolean } },
     name: string,
     args: unknown,
     flags: RunFlags,
     signal?: AbortSignal,
+    previews?: DryRunPreview[],
   ): Promise<{
     blocked?: string;
     error?: { code: string; message: string };
     result?: unknown;
     contentForModel: string;
   }> {
-    const deny = toolPolicyDenyReason(bot, name);
+    // 模型路径保持「策略先于存在性」：模型可能瞎猜工具名，先用策略挡住，
+    // 避免通过错误差异探知宿主装了哪些自管理工具。Routine 显式步骤则先报「工具不存在」。
+    const deny = toolPolicyDenyReason(bot, name) || cuaTriggerDeny(name, flags.trigger);
     if (deny) {
       const reason = `[policy] 工具 ${name} 未获授权：${deny}`;
       return { blocked: reason, contentForModel: reason };
     }
 
     if (flags.dryRun && shouldBlockInDryRun(name)) {
+      const pv = buildDryRunPreview(name, args);
+      if (pv && previews) previews.push(pv);
       return { blocked: this.dryRunReason(name, args), contentForModel: this.dryRunReason(name, args) };
     }
 
     if (!this.deps.tools.has(name)) {
       const msg = `工具不存在：${name}`;
-      return {
-        error: { code: 'UNKNOWN_TOOL', message: msg },
-        contentForModel: `[error] ${msg}`,
-      };
+      return { error: { code: 'UNKNOWN_TOOL', message: msg }, contentForModel: `[error] ${msg}` };
     }
 
     try {

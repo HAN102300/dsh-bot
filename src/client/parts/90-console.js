@@ -19,7 +19,7 @@
           try {
             const r = await fetch('/_dsh-bot' + path, {
               method: 'POST',
-              headers: { 'content-type': 'application/json' },
+              headers: { 'content-type': 'application/json', 'x-dsh-bot': '1' },
               body: JSON.stringify(body ?? {}),
             });
             return await r.json();
@@ -69,6 +69,7 @@
         const cBotBadge = (b) => {
           if (b?.blocked) return { dot: 'err', tone: 'err', text: '卡住了' };
           if (b?.pendingConfirmCount > 0) return { dot: 'warn', tone: 'warn', text: '待确认' };
+          if (b?.awaitingReviewCount > 0) return { dot: 'warn', tone: 'warn', text: '待你查看' };
           if (b?.lastRunStatus === 'failed' || b?.lastRunStatus === 'budget_exceeded')
             return { dot: 'err', tone: 'err', text: statusText(b.lastRunStatus) };
           if (b?.lastRunStatus === 'success') return { dot: 'ok', tone: 'ok', text: '正常' };
@@ -152,6 +153,9 @@
               goal: extra?.goal,
               goalType: extra?.goalType,
               cadence: extra?.cadence,
+              ...(extra?.model ? { model: extra.model } : {}),
+              ...(extra?.budget ? { budget: extra.budget } : {}),
+              ...(Array.isArray(extra?.allowedTools) && extra.allowedTools.length ? { allowedTools: extra.allowedTools } : {}),
             });
             if (j?.ok) return { notice: '已创建「' + extra?.name + '」', value: j.value };
           } else if (kind === 'botModel') {
@@ -417,6 +421,25 @@
               ],
             );
           }
+          // ⭐ v0.4.0 B4：提醒类「需要你看一下」不阻塞巡检。
+          //   与 blocked 分开呈现：黄色提示 + 已查看，巡检继续。
+          if (goal?.status === 'awaiting_review') {
+            return box(
+              'warn',
+              '有 1 条待你查看 · 巡检没有停',
+              goal.progress || '这条提醒需要你看一眼，但不影响下一轮自动执行',
+              [
+                h(CBtn, {
+                  key: 'v',
+                  size: 'sm',
+                  kind: 'primary',
+                  disabled: busy,
+                  onClick: () => onForm({ kind: 'unblock', botId: bot.id, botName: bot.name }),
+                }, '已查看，继续巡检'),
+              ],
+            );
+          }
+
           if (goal?.status === 'blocked') {
             return box(
               'err',
@@ -489,12 +512,13 @@
               null,
             );
           }
+          const standing = goal.type === 'standing';
           return box(
             'ok',
             last ? '一切都好：上一轮' + statusText(last.status) + '，用了 ' + fmtCost(last.usage) : '还没有运行过',
             last
-              ? '上次 ' + cWhen(last.startedAt) + ' · 周期 ' + cCadenceText(goal.cadence)
-              : '点「执行」跑一次，或者等自动周期',
+              ? '上次 ' + cWhen(last.startedAt) + ' · ' + (standing ? '周期 ' + cCadenceText(goal.cadence) : '一次性 · 仅手动执行')
+              : standing ? '点「执行」跑一次，或者等自动周期' : '一次性目标仅手动执行：点「执行」跑一次',
             null,
           );
         }
@@ -541,6 +565,17 @@
             goal.status === 'blocked' ? 'err' :
             goal.status === 'achieved' ? 'ok' :
             goal.status === 'abandoned' ? 'muted' : 'brand';
+          const goalIsStanding = goal.type === 'standing';
+          const lastRun = detail?.runs?.[0];
+          const hasNew = lastRun?.goalAssessment?.hasNewSituation === true;
+          const sinceDays = goal.createdAt && Number.isFinite(Date.parse(goal.createdAt))
+            ? Math.max(0, Math.floor((Date.now() - Date.parse(goal.createdAt)) / 86400000)) : null;
+          const toolNames = Array.isArray(bot?.lastRunToolNames) ? bot.lastRunToolNames : [];
+          const lastToolText = !lastRun ? '—' : toolNames.length
+            ? toolNames.join(' / ') + ' · ' + (bot?.lastRunToolCount ?? 0) + ' 次' : '无工具调用';
+          const allowedTools = Array.isArray(detail?.bot?.capabilities?.allowedTools) ? detail.bot.capabilities.allowedTools : [];
+          const modelLabel = bot?.model ? [bot.model.model, bot.model.reasoningEffort].filter(Boolean).join(' · ') : '—';
+          const softBox = { marginTop: 8, padding: '9px 11px', border: '0.5px solid var(--c-stroke, rgba(255,255,255,.08))', borderRadius: 8, background: 'var(--c-layer1, transparent)' };
           return h(
             CCard,
             null,
@@ -557,17 +592,40 @@
                 'div',
                 { style: { display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 } },
                 h(CPill, { tone }, goalStatusText(goal.status)),
-                goal.type === 'standing' ? h(CPill, { tone: 'muted' }, '常驻') : null,
+                h(CPill, { tone: 'muted' }, goalIsStanding ? '常驻守护' : '一次性'),
+                sinceDays != null ? h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-label-tertiary)' } }, '已值守 ' + sinceDays + ' 天') : null,
               ),
               h('div', { className: NS + '-c-goal' }, goal.description),
               goal.progress
-                ? h('div', { style: { marginTop: 8, fontSize: 13, lineHeight: '20px', color: 'var(--dsw-alias-label-secondary)' } }, goal.progress)
+                ? h('div', { style: softBox },
+                    h('div', { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, color: 'var(--dsw-alias-label-tertiary)', marginBottom: 4 } },
+                      h('span', null, '上一轮进展'),
+                      hasNew ? h(CPill, { tone: 'brand' }, '有新情况') : null,
+                      goal.updatedAt ? h('span', { style: { marginLeft: 'auto' } }, cWhen(goal.updatedAt)) : null,
+                    ),
+                    h('div', { style: { fontSize: 13, lineHeight: '21px', color: 'var(--dsw-alias-label-secondary)' } }, goal.progress),
+                  )
+                : null,
+              goal.nextStep
+                ? h('div', { style: { ...softBox, display: 'flex', gap: 8, alignItems: 'flex-start' } },
+                    h('span', { style: { color: 'var(--dsw-alias-brand-primary)', fontSize: 13, lineHeight: '19px' } }, '→'),
+                    h('div', { style: { minWidth: 0 } },
+                      h('div', { style: { fontSize: 11, color: 'var(--dsw-alias-label-tertiary)', marginBottom: 2 } }, '下一步'),
+                      h('div', { style: { fontSize: 12, lineHeight: '20px', color: 'var(--dsw-alias-label-secondary)' } }, goal.nextStep),
+                    ),
+                  )
                 : null,
               h(
                 'div',
                 { className: NS + '-c-chips' },
-                h('span', { className: NS + '-c-chip' }, '执行周期 ', h('b', null, cCadenceText(goal.cadence))),
+                goalIsStanding
+                  ? h('span', { className: NS + '-c-chip' }, '执行周期 ', h('b', null, cCadenceText(goal.cadence)))
+                  : h('span', { className: NS + '-c-chip' }, '执行方式 ', h('b', null, '仅手动执行（一次性）')),
+                goalIsStanding && bot?.goalNextRunAt ? h('span', { className: NS + '-c-chip' }, '下次 ', h('b', null, cWhen(bot.goalNextRunAt))) : null,
                 goal.lastFiredAt ? h('span', { className: NS + '-c-chip' }, '上次自动 ', h('b', null, fmtAgo(goal.lastFiredAt))) : null,
+                h('span', { className: NS + '-c-chip' }, '模型 ', h('b', null, modelLabel)),
+                lastRun ? h('span', { className: NS + '-c-chip' }, '最近使用 ', h('b', null, lastToolText)) : null,
+                h('span', { className: NS + '-c-chip', title: 'allowedTools 未配置：只读/本地写默认可用，外部副作用默认不授权。' }, '工具白名单 ', h('b', null, allowedTools.length ? allowedTools.join(', ') : '未配置')),
               ),
             ),
           );
@@ -804,12 +862,43 @@
         }
 
         /** 全量记忆弹窗：搜索 + 事实/偏好筛选（v0.3.11 方案 B） */
-        function MemoryModal({ rows, order, onClose }) {
+        /** 情景记忆行：来自 memory.jsonl，只读；与语义记忆共用时间轴样式 */
+        function episodeRow(ep, query, idx) {
+          const d = new Date(ep?.ts ?? '');
+          const ok = Number.isFinite(d.getTime());
+          const day = ok ? String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0') : '—';
+          const tim = ok ? String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') : '';
+          const kindText = ({ observation: '观察', decision: '决策', outcome: '结果', fact: '事实', preference: '偏好' })[ep?.kind] || '情景';
+          const tags = Array.isArray(ep?.tags) && ep.tags.length ? ep.tags.join(' · ') : '';
+          return h(
+            'div',
+            { key: String(ep?.runId ?? ep?.ts ?? kindText) + '-' + (idx ?? 0), className: NS + '-c-mem' },
+            h('div', { className: NS + '-c-mem-time' },
+              ok
+                ? [h('span', { key: 'd', className: 'd' }, day), ' ', h('span', { key: 't', className: 't' }, tim)]
+                : h('span', { className: 'none' }, '—'),
+            ),
+            h('div', { className: NS + '-c-mem-dot' }),
+            h('div', { className: NS + '-c-mem-main' },
+              h('p', {
+                className: NS + '-c-mem-text open',
+                dangerouslySetInnerHTML: {
+                  __html: '<span style="font-size:10px;color:var(--c-l3);margin-right:6px;">' + kindText + '</span>' + renderMemoryBody(String(ep?.summary ?? ''), query),
+                },
+              }),
+              tags ? h('div', { style: { marginTop: 3, fontSize: 10, color: 'var(--c-l3)' } }, '标签：' + tags) : null,
+            ),
+          );
+        }
+
+        function MemoryModal({ rows, episodes: episodeProp, order, onClose }) {
           const [q, setQ] = React.useState('');
           const [kind, setKind] = React.useState('all');
+          const [layer, setLayer] = React.useState('semantic');
           const [scrolled, setScrolled] = React.useState(false);
           const [atBottom, setAtBottom] = React.useState(false);
           const listRef = React.useRef(null);
+          const episodes = Array.isArray(episodeProp) ? episodeProp : [];
 
           React.useEffect(() => {
             const onKey = (e) => {
@@ -829,6 +918,14 @@
             if (kind !== 'all' && r.kind !== kind) return false;
             if (!needle) return true;
             return r.body.toLowerCase().includes(needle) || String(r.day ?? '').includes(needle);
+          });
+          const episodeRows = episodes.slice().sort((a, b) => {
+            const cmp = String(a?.ts ?? '').localeCompare(String(b?.ts ?? ''));
+            return order === 'newest' ? -cmp : cmp;
+          }).filter((ep) => {
+            if (!needle) return true;
+            return [ep.summary, ep.kind, ep.ts, ...(Array.isArray(ep.tags) ? ep.tags : [])]
+              .some((v) => String(v ?? '').toLowerCase().includes(needle));
           });
 
           // 首屏 / 筛选后重新量一次：内容不超过一屏时不该有底部渐隐
@@ -853,8 +950,20 @@
                   'div',
                   { className: NS + '-c-mm-head' },
                   h('span', { className: 't' }, '记忆'),
-                  h('span', { className: 'c num' }, '共 ' + rows.length + ' 条'),
+                  h('span', { className: 'c num' }, rows.length + ' 条语义 · ' + episodes.length + ' 条情景'),
                   h('button', { className: NS + '-c-mm-x', onClick: onClose, title: '关闭（Esc）' }, '✕'),
+                ),
+                h(
+                  'div',
+                  { className: NS + '-c-mm-tools', style: { paddingBottom: 4 } },
+                  ...[['semantic', '语义记忆', rows.length], ['episodic', '情景记忆', episodes.length]].map(([k, label, n]) =>
+                    h('button', {
+                      key: k, type: 'button',
+                      className: NS + '-c-mm-chip' + (layer === k ? ' on' : ''),
+                      onClick: () => { setLayer(k); setScrolled(false); },
+                    }, label, h('span', { className: 'n num' }, n)),
+                  ),
+                  h('span', { style: { marginLeft: 'auto', fontSize: 11, color: 'var(--c-l3)' } }, '语义：可编辑 · 情景：只读记录'),
                 ),
                 h(
                   'div',
@@ -862,10 +971,10 @@
                   h('input', {
                     className: NS + '-c-mm-search',
                     value: q,
-                    placeholder: '搜索记忆内容（如 npm、403、stars）…',
+                    placeholder: layer === 'semantic' ? '搜索语义记忆内容（如 npm、403、stars）…' : '搜索情景记忆摘要、标签、类型…',
                     onChange: (e) => setQ(e.target.value),
                   }),
-                  ...[
+                  ...(layer === 'semantic' ? [
                     ['all', '全部'],
                     ['fact', '事实'],
                     ['preference', '偏好'],
@@ -880,7 +989,7 @@
                       label,
                       h('span', { className: 'n num' }, counts[k]),
                     ),
-                  ),
+                  ) : []),
                 ),
                 h(
                   'div',
@@ -892,6 +1001,7 @@
                     'div',
                     {
                       className: NS + '-c-mm-list',
+                      key: layer,
                       ref: listRef,
                       onScroll: (e) => {
                         const el = e.currentTarget;
@@ -899,18 +1009,22 @@
                         setAtBottom(el.scrollTop + el.clientHeight >= el.scrollHeight - 4);
                       },
                     },
-                    list.length === 0
-                      ? h('div', { className: NS + '-c-mm-empty' }, '没有匹配的记忆')
-                      : list.map((r, i) => h(MemRow, { key: i, entry: r, query: q.trim() })),
+                    (layer === 'semantic' ? list : episodeRows).length === 0
+                      ? h('div', { className: NS + '-c-mm-empty' }, layer === 'semantic' ? '没有匹配的语义记忆' : '没有匹配的情景记忆')
+                      : layer === 'semantic'
+                        ? list.map((r, i) => h(MemRow, { key: i, entry: r, query: q.trim() }))
+                        : episodeRows.map((ep, i) => episodeRow(ep, q.trim(), i)),
                   ),
                 ),
                 h(
                   'div',
                   { className: NS + '-c-mm-foot' },
-                  h('span', null, 'Esc 关闭 · 点击任意一条展开全文'),
+                  h('span', null, layer === 'semantic' ? 'Esc 关闭 · 点击任意一条展开全文' : 'Esc 关闭 · 情景记忆是运行留下的原始记录，只读'),
                   h('span', { className: 'grow' }),
-                  kind !== 'all' || needle
+                  layer === 'semantic' && (kind !== 'all' || needle)
                     ? h('span', { className: 'num' }, '筛选出 ' + list.length + ' / ' + rows.length + ' 条')
+                    : layer === 'episodic' && needle
+                      ? h('span', { className: 'num' }, '筛选出 ' + episodeRows.length + ' / ' + episodes.length + ' 条')
                     : null,
                 ),
               ),
@@ -918,8 +1032,9 @@
           );
         }
 
-        function BotMemoryCard({ semantic, limit, bot, onChanged, busy }) {
+        function BotMemoryCard({ semantic, memories, limit, bot, onChanged, busy }) {
           const rows = memoryRows(semantic);
+          const episodes = Array.isArray(memories) ? memories : [];
           const [order, setOrder] = React.useState('newest');
           const [openAll, setOpenAll] = React.useState(false);
           const [atBottom, setAtBottom] = React.useState(false);
@@ -979,8 +1094,8 @@
             null,
             h(CCardHead, {
               title: '记忆',
-              count: rows.length ? '共 ' + rows.length + ' 条' : '空',
-              right: rows.length
+              count: rows.length || episodes.length ? episodes.length + ' 条情景 · ' + rows.length + ' 条语义' : '空',
+              right: rows.length || episodes.length
                 ? h(
                     CLink,
                     { onClick: () => setOrder(order === 'newest' ? 'oldest' : 'newest') },
@@ -1027,7 +1142,7 @@
                     ),
                   ),
             ),
-            rows.length > 0
+            rows.length > 0 || episodes.length > 0
               ? h(
                   'div',
                   { className: NS + '-c-memfoot' },
@@ -1036,7 +1151,7 @@
                     { className: 'num' },
                     limit && preview.length < rows.length
                       ? '显示前 ' + preview.length + ' 条 · 共 ' + rows.length + ' 条'
-                      : '共 ' + rows.length + ' 条 · 可滚动查看',
+                      : '共 ' + rows.length + ' 条语义 · 可滚动查看',
                   ),
                   h('span', { className: 'grow' }),
                   canEdit
@@ -1046,7 +1161,7 @@
                         '＋ 新增记忆',
                       )
                     : null,
-                  h(CLink, { onClick: () => setOpenAll(true) }, '查看全部 ' + rows.length + ' 条 →'),
+                  h(CLink, { onClick: () => setOpenAll(true) }, '查看全部（' + episodes.length + ' 情景 · ' + rows.length + ' 语义） →'),
                 )
               : null,
             // 编辑面板：/memory/update 直接写 semantic.json（即被注入系统提示的那份）
@@ -1103,7 +1218,7 @@
                   ),
                 )
               : null,
-            openAll ? h(MemoryModal, { rows, order, onClose: () => setOpenAll(false) }) : null,
+            openAll ? h(MemoryModal, { rows, episodes, order, onClose: () => setOpenAll(false) }) : null,
           );
         }
 
@@ -1146,7 +1261,7 @@
             h(BotSituation, { bot, detail, act, busy, onForm }),
             h(BotGoalCard, { bot, detail, busy, onForm }),
             h(BotRunsCard, { runs: detail?.runs ?? [], preview: true, onAll: onDetail, onOpen: onOpenRun, botName: bot.name }),
-            h(BotMemoryCard, { semantic: detail?.semantic, limit: 3, bot, onChanged, busy }),
+            h(BotMemoryCard, { semantic: detail?.semantic, memories: detail?.memories, limit: 3, bot, onChanged, busy }),
           );
         }
 
@@ -1292,6 +1407,7 @@
           const [onExceed, setOnExceed] = React.useState('stop');
           const [providers, setProviders] = React.useState([]);
           const [err, setErr] = React.useState('');
+          const goalIsStanding = detail?.goal?.type === 'standing';
 
           const openEdit = () => {
             setName(bot.name ?? '');
@@ -1335,7 +1451,7 @@
               setErr('每月预算不能小于每日预算');
               return;
             }
-            const cadence = buildCadence(mode, hours, time, days, custom);
+            const cadence = goalIsStanding ? buildCadence(mode, hours, time, days, custom) : undefined;
             const res = await onSave({
               name: name.trim(),
               role: role.trim(),
@@ -1381,7 +1497,7 @@
                   'div',
                   { className: NS + '-c-kv' },
                   h('span', { className: 'k' }, '执行周期'),
-                  h('span', { className: 'v' }, cCadenceText(detail?.goal?.cadence)),
+                  h('span', { className: 'v' }, !detail?.goal ? '未设置目标' : goalIsStanding ? cCadenceText(detail.goal.cadence) : '仅手动执行（一次性）'),
                 ),
                 h(
                   'div',
@@ -1504,6 +1620,7 @@
                   'div',
                   { className: NS + '-c-field wide' },
                   h('label', null, '执行周期'),
+                  goalIsStanding ? h('div', null,
                   h(
                     'div',
                     { className: NS + '-c-seg' },
@@ -1572,6 +1689,10 @@
                       )
                     : null,
                   h('span', { className: NS + '-c-card-count', style: { marginTop: 6 } }, '按宿主机时区触发'),
+                  ) : h('div', { style: { fontSize: 12, lineHeight: '19px', padding: '9px 11px', borderRadius: 8, background: 'var(--c-layer2, rgba(255,255,255,.03))', border: '0.5px solid var(--c-stroke, rgba(255,255,255,.08))', color: 'var(--c-l2, #a8a9af)' } },
+                    h('b', { style: { color: 'var(--c-l1, #ededf0)' } }, detail?.goal ? '一次性目标 · 仅手动执行，不设周期。' : '还没有目标，暂时没有可调的执行周期。'),
+                    detail?.goal ? '做到完成就等你确认归档；需要每天/每周自动跑，请先另设「常驻守护」目标。' : '请先设目标；只有常驻守护目标可以设置周期。',
+                  ),
                 ),
                 h(
                   'div',
@@ -1695,117 +1816,152 @@
           );
         }
 
+        // ---------- 快照总览弹窗（P1：查看全部不再只是死按钮） ----------
+        function SnapshotsModal({ snapshots, onClose }) {
+          const list = Array.isArray(snapshots) ? snapshots : [];
+          React.useEffect(() => {
+            const onKey = (e) => { if (e.key === 'Escape') onClose(); };
+            document.addEventListener('keydown', onKey);
+            return () => document.removeEventListener('keydown', onKey);
+          }, [onClose]);
+          return portal(
+            h('div', { className: NS + '-c-mm-back', onClick: (e) => { if (e.target === e.currentTarget) onClose(); } },
+              h('div', { className: NS + '-c-mm ' + NS + '-c-scope', role: 'dialog', 'aria-modal': 'true', 'aria-label': '快照列表' },
+                h('div', { className: NS + '-c-mm-head' },
+                  h('span', { className: 't' }, '快照'),
+                  h('span', { className: 'c num' }, list.length + ' 个 · 保留最近 10 个'),
+                  h('button', { className: NS + '-c-mm-x', onClick: onClose, 'aria-label': '关闭（Esc）', title: '关闭（Esc）' }, '✕'),
+                ),
+                h('div', { className: NS + '-c-mm-tools', style: { display: 'block', lineHeight: '19px', color: 'var(--c-l2)', fontSize: 12 } },
+                  '文件数为 0 的快照也是真实记录：只读轮没有改动工作区，没有文件可回滚，但不是失败。快照只覆盖工作区，不覆盖 CUA 外部操作。',
+                ),
+                h('div', { className: NS + '-c-mm-listwrap' },
+                  h('div', { className: NS + '-c-mm-list' },
+                    list.length === 0
+                      ? h('div', { className: NS + '-c-mm-empty' }, '还没有快照')
+                      : list.map((s) => h('div', { key: s.id, style: { padding: '11px 0', borderTop: '1px solid var(--c-l2b)' } },
+                          h('div', { style: { display: 'flex', gap: 8, alignItems: 'baseline', flexWrap: 'wrap' } },
+                            h('span', { className: 'mono', style: { fontSize: 11, color: 'var(--c-l1)', wordBreak: 'break-all' } }, s.id),
+                            h('span', { className: 'num', style: { marginLeft: 'auto', fontSize: 11, color: 'var(--c-l2)' } }, (s.fileCount ?? 0) + ' 个文件 · ' + (s.totalBytes ?? 0) + ' B'),
+                          ),
+                          h('div', { style: { fontSize: 11, lineHeight: '18px', color: 'var(--c-l3)', marginTop: 4 } },
+                            (s.note || (s.runId ? '运行自动快照' : '手动快照')) + ' · ' + new Date(s.createdAt).toLocaleString('zh-CN', { hour12: false }),
+                          ),
+                          h('div', { style: { fontSize: 11, lineHeight: '18px', color: 'var(--c-l3)' } },
+                            s.runId ? '关联运行 ' + s.runId : '未关联运行',
+                          ),
+                        )),
+                  ),
+                ),
+                h('div', { className: NS + '-c-mm-foot' },
+                  h('span', null, '只读列表 · 回滚入口仍在卡片里，仅对非空快照开放'),
+                  h('span', { className: 'grow' }),
+                  h(CBtn, { size: 'sm', onClick: onClose }, '关闭'),
+                ),
+              ),
+            ),
+          );
+        }
+
         // ---------- 快照与危险区 ----------
-        // ⭐ 0.3.8：按「文件证据」显示。抓取类 Bot 的快照全是 0 个文件，
-        //   整卡展示只会让人困惑（截图反馈）；只要出现过非空快照（含
-        //   用户后来改了任务、开始写文件），卡片自动恢复完整形态。
+        // P1：全空快照也是真实记录，不能把整卡藏起来。卡片展示总数+最近几条；
+        // 「查看全部」打开 SnapshotsModal；回滚仍只对含文件的快照开放。
         function BotSnapshotsCard({ bot, detail, busy, act }) {
           const [confirmRollback, setConfirmRollback] = React.useState('');
           const [confirmDelete, setConfirmDelete] = React.useState(false);
+          const [showAll, setShowAll] = React.useState(false);
           const snaps = detail?.snapshots ?? [];
           const usage = detail?.snapshotUsage;
-          const fileSnapCount = snaps.filter((s) => (s.fileCount ?? 0) > 0).length;
-          const everTouchedFiles = fileSnapCount > 0;
-          if (!everTouchedFiles) {
-            return h(
-              CCard,
-              null,
-              h(CCardHead, { title: '快照与回滚', right: h(CPill, { tone: 'muted' }, '未启用') }),
-              h(
-                'div',
-                { className: NS + '-c-card-body' },
-                h('div', { className: NS + '-c-empty' }, h('p', null, '这个 Bot 到目前没有写过任何文件，快照与回滚用不上。等它开始产出或修改文件后，这里会自动出现回滚能力。')),
-                h(
-                  'div',
-                  { className: NS + '-c-danger' },
-                  h('span', { className: 'lb' }, '危险操作 · 不可恢复'),
-                  h(
-                    CBtn,
-                    {
-                      size: 'sm',
-                      kind: 'danger',
-                      disabled: busy,
-                      onClick: () => {
-                        if (!confirmDelete) {
-                          setConfirmDelete(true);
-                          return;
-                        }
-                        setConfirmDelete(false);
-                        act('botDelete', bot);
-                      },
-                    },
-                    confirmDelete ? '确认删除？不可恢复' : '删除这个 Bot',
-                  ),
-                ),
-              ),
-            );
-          }
+          const nonEmpty = snaps.filter((s) => (s.fileCount ?? 0) > 0);
+          const hasFileSnapshots = nonEmpty.length > 0;
+          const dangerZone = h(
+            'div',
+            { className: NS + '-c-danger' },
+            h('span', { className: 'lb' }, '危险操作 · 不可恢复'),
+            h(
+              CBtn,
+              {
+                size: 'sm',
+                kind: 'danger',
+                disabled: busy,
+                onClick: () => {
+                  if (!confirmDelete) {
+                    setConfirmDelete(true);
+                    return;
+                  }
+                  setConfirmDelete(false);
+                  act('botDelete', bot);
+                },
+              },
+              confirmDelete ? '确认删除？不可恢复' : '删除这个 Bot',
+            ),
+          );
           return h(
             CCard,
             null,
             h(CCardHead, {
               title: '快照与回滚',
               count: usage ? usage.count + ' 个快照 · ' + Math.round((usage.bytes || 0) / 1024) + ' KB' : String(snaps.length) + ' 个快照',
-              right: h(CBtn, { size: 'sm', disabled: busy, onClick: () => act('snapshot', bot) }, '打快照'),
+              right: snaps.length ? h('div', { style: { display: 'flex', gap: 6 } },
+                h(CBtn, { size: 'sm', onClick: () => setShowAll(true) }, '查看全部 ' + snaps.length + ' 个'),
+                h(CBtn, { size: 'sm', disabled: busy, onClick: () => act('snapshot', bot) }, '打快照'),
+              ) : null,
             }),
             h(
               'div',
               { className: NS + '-c-card-body tight' },
               snaps.length === 0
                 ? h('div', { className: NS + '-c-empty' }, h('p', null, '还没有快照。真实执行前会自动打一个；也可以现在手动打一个。'))
-                : snaps.filter((s) => (s.fileCount ?? 0) > 0).slice(0, 8).map((s) =>
-                    h(
-                      'div',
-                      { key: s.id, className: NS + '-c-run', style: { gridTemplateColumns: '6px minmax(0,1fr) auto auto' } },
-                      h('span', { className: NS + '-c-dot ok' }),
-                      h(
-                        'span',
-                        { style: { color: 'var(--dsw-alias-label-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
-                        (s.note || (s.runId ? '运行前自动快照' : '手动快照')) + ' · ' + cWhen(s.createdAt),
+                : !hasFileSnapshots
+                  ? h('div', null,
+                      h('div', { style: { fontSize: 12, lineHeight: '20px', color: 'var(--c-l2)', padding: '2px 0 8px' } },
+                        '这 ' + snaps.length + ' 个快照的文件数都是 0。这个 Bot 只调用只读工具（如 http_get），没有改动工作区，所以没有文件可回滚——空快照不是失败。',
                       ),
-                      h('span', { className: 'id' }, s.fileCount + ' 个文件 · ' + Math.round((s.totalBytes || 0) / 1024) + ' KB'),
+                      snaps.slice(0, 3).map((s) => h(
+                        'div',
+                        { key: s.id, className: NS + '-c-run', style: { gridTemplateColumns: '6px minmax(0,1fr) auto' } },
+                        h('span', { className: NS + '-c-dot idle' }),
+                        h('div', { style: { minWidth: 0 } },
+                          h('div', { style: { color: 'var(--c-l1)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
+                            (s.runId ? '运行前自动快照' : '手动快照') + ' · ' + cWhen(s.createdAt),
+                          ),
+                          h('div', { style: { fontFamily: 'ui-monospace, monospace', fontSize: 10, color: 'var(--c-l3)', overflowWrap: 'anywhere' } }, s.id),
+                        ),
+                        h('span', { className: 'id' }, (s.fileCount ?? 0) + ' 个文件 · ' + Math.round((s.totalBytes || 0) / 1024) + ' KB'),
+                      )),
+                      snaps.length > 3 ? h('div', { style: { fontSize: 11, color: 'var(--c-l3)', paddingTop: 6 } }, '卡片只列最近 3 个；上方「查看全部」可看全部 ' + snaps.length + ' 个。') : null,
+                    )
+                  : nonEmpty.slice(0, 8).map((s) =>
                       h(
-                        CBtn,
-                        {
-                          size: 'sm',
-                          kind: confirmRollback === s.id ? 'danger' : undefined,
-                          disabled: busy,
-                          onClick: () => {
-                            if (confirmRollback !== s.id) {
-                              setConfirmRollback(s.id);
-                              return;
-                            }
-                            setConfirmRollback('');
-                            act('rollback', bot, { snapshotId: s.id });
+                        'div',
+                        { key: s.id, className: NS + '-c-run', style: { gridTemplateColumns: '6px minmax(0,1fr) auto auto' } },
+                        h('span', { className: NS + '-c-dot ok' }),
+                        h('span', { style: { color: 'var(--dsw-alias-label-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
+                          (s.note || (s.runId ? '运行前自动快照' : '手动快照')) + ' · ' + cWhen(s.createdAt),
+                        ),
+                        h('span', { className: 'id' }, s.fileCount + ' 个文件 · ' + Math.round((s.totalBytes || 0) / 1024) + ' KB'),
+                        h(
+                          CBtn,
+                          {
+                            size: 'sm',
+                            kind: confirmRollback === s.id ? 'danger' : undefined,
+                            disabled: busy,
+                            onClick: () => {
+                              if (confirmRollback !== s.id) {
+                                setConfirmRollback(s.id);
+                                return;
+                              }
+                              setConfirmRollback('');
+                              act('rollback', bot, { snapshotId: s.id });
+                            },
                           },
-                        },
-                        confirmRollback === s.id ? '确认回滚？' : '回滚',
+                          confirmRollback === s.id ? '确认回滚？' : '回滚',
+                        ),
                       ),
                     ),
-                  ),
-              h(
-                'div',
-                { className: NS + '-c-danger' },
-                h('span', { className: 'lb' }, '危险操作 · 不可恢复'),
-                h(
-                  CBtn,
-                  {
-                    size: 'sm',
-                    kind: 'danger',
-                    disabled: busy,
-                    onClick: () => {
-                      if (!confirmDelete) {
-                        setConfirmDelete(true);
-                        return;
-                      }
-                      setConfirmDelete(false);
-                      act('botDelete', bot);
-                    },
-                  },
-                  confirmDelete ? '确认删除？不可恢复' : '删除这个 Bot',
-                ),
-              ),
+              dangerZone,
             ),
+            showAll ? h(SnapshotsModal, { snapshots: snaps, onClose: () => setShowAll(false) }) : null,
           );
         }
 
@@ -1843,75 +1999,72 @@
               ),
               h('div', { className: NS + '-c-drole' }, bot.role),
             ),
+            h(FirstRunGuide, { bot, detail, act, busy }),
             h(BotSituation, { bot, detail, act, busy, onForm }),
             h(BotGoalCard, { bot, detail, busy, onForm }),
             h(BotRunsCard, { runs: detail?.runs ?? [], preview: false, onAll: onAllRuns, onOpen: onOpenRun, botName: bot.name }),
-            h(BotMemoryCard, { semantic: detail?.semantic, bot: full, onChanged, busy }),
+            h(BotMemoryCard, { semantic: detail?.semantic, memories: detail?.memories, bot: full, onChanged, busy }),
             h(BotRoutinesCard, { bot, routines: detail?.routines ?? [], busy, onChanged }),
+            h(CuaCardV04, { bot: full, detail, busy, onChanged }),
             h(BotConfigCard, { bot: full, detail, busy, onSave: onSaveConfig }),
             h(BotNotifyCard, { bot: full, busy, onChanged }),
             h(BotSnapshotsCard, { bot: full, detail, busy, act }),
+            h(PackCardV04, { bot: full }),
           );
         }
 
         // ---------- 运行记录 tab ----------
-        function ConsoleRuns({ bots, busy, onOpenRun }) {
+        function ConsoleRuns({ bots, busy, onOpenRun, day, onClearDay }) {
           const [runs, setRuns] = React.useState(null);
           const [health, setHealth] = React.useState(null);
           const [filter, setFilter] = React.useState('all');
-          const [page, setPage] = React.useState(0);
-          const [err, setErr] = React.useState('');
-          /**
-           * 每 Bot 取几条。
-           * ⚠️ 旧版写死 limit=20 且**把它当成总数**，于是磁盘上有 50 条记录时，
-           *    面板只显示 20 条，「第 2 页」也只有那 20 条里的后半段，
-           *    更早的 30 条永远看不到（issue：运行记录固定 20 条）。
-           *    现在 limit 只表示「每 Bot 取几条」，总数由服务端 total 告知，
-           *    并提供「加载更多」逐次扩大窗口。
-           */
-          const [limit, setLimit] = React.useState(20);
+          const [page, setPage] = React.useState(1);
           const [totalAll, setTotalAll] = React.useState(0);
+          const [pages, setPages] = React.useState(1);
+          const [err, setErr] = React.useState('');
+          // ⭐ v0.4.0 用户要求：运行历史必须是真正的分页，不再用滚动列表 / 无限加载。
+          //    每页 10 条，页码由服务端计算；切页只请求当页。
           const pageSize = 10;
 
-          const load = React.useCallback(async () => {
+          const load = React.useCallback(async (p) => {
             try {
-              // v0.3.9 刀 3：一次聚合请求取代「每 Bot 一个 /runs/list」的 N+1
-              const j = await cget('/runs/aggregate?limit=' + limit);
+              const qs = '/runs/aggregate?page=' + p + '&pageSize=' + pageSize + (filter === 'all' ? '' : '&botId=' + encodeURIComponent(filter)) + (day ? '&day=' + encodeURIComponent(day) : '');
+              const j = await cget(qs);
               if (!j?.ok) throw new Error(j?.message || '读取失败');
               const list = (j.value?.runs ?? []).slice();
               list.sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt));
               setRuns(list);
               setHealth(j.value?.health ?? null);
-              // total 是磁盘真实条数；服务端没给时退回本次条数（老宿主兼容）
-              setTotalAll(Number(j.value?.total ?? list.length));
+              setTotalAll(Number(j.value?.total ?? j.value?.loaded ?? list.length));
+              setPages(Number(j.value?.pages ?? Math.max(1, Math.ceil(list.length / pageSize))));
               setErr('');
             } catch (e) {
               setErr(String(e?.message ?? e));
             }
-          }, [bots, limit]);
+          }, [bots, filter, day]);
 
-          React.useEffect(() => {
-            void load();
-          }, [load]);
+          React.useEffect(() => { void load(page); }, [load, page]);
+          React.useEffect(() => { setPage(1); }, [day, filter]);
 
-          const list = (runs ?? []).filter((r) => filter === 'all' || r.botId === filter);
-          const pages = Math.max(1, Math.ceil(list.length / pageSize));
-          const safe = Math.min(page, pages - 1);
-          const view = list.slice(safe * pageSize, safe * pageSize + pageSize);
-          // 还有没被取回的历史（服务端 total 大于本次回传条数）
-          const hasMore = (runs?.length ?? 0) < totalAll;
+          const list = runs ?? [];
+          const safe = Math.min(page, pages);
+          const hasMore = safe < pages;
+
+          const pageBtns = [];
+          for (let i = 1; i <= pages; i++) {
+            if (pages > 7 && i > 2 && i < pages - 1 && Math.abs(i - safe) > 1) {
+              if (pageBtns[pageBtns.length - 1] !== '…') pageBtns.push('…');
+              continue;
+            }
+            pageBtns.push(i);
+          }
 
           return h(
             CCard,
             null,
             h(CCardHead, {
               title: '运行记录',
-              // 显示真实总数，并标注「已载入多少」，避免把窗口大小当成总数
-              count: runs
-                ? hasMore
-                  ? '共 ' + totalAll + ' 条 · 已载入 ' + list.length
-                  : '共 ' + list.length + ' 条'
-                : '读取中…',
+              count: runs ? '共 ' + totalAll + ' 条 · 每页 ' + pageSize + ' 条' : '读取中…',
               right: h(
                 'div',
                 { style: { display: 'flex', gap: 8, alignItems: 'center' } },
@@ -1927,13 +2080,23 @@
                     value: filter,
                     onChange: (e) => {
                       setFilter(e.target.value);
-                      setPage(0);
+                      setPage(1);
                     },
                   },
                   h('option', { value: 'all' }, '全部 Bot'),
                   ...bots.map((b) => h('option', { key: b.id, value: b.id }, b.name)),
                 ),
-                h(CBtn, { size: 'sm', onClick: () => void load(), disabled: busy }, '刷新'),
+                day ? h('span', { className: NS + '-c-chip' }, '日期 ' + day, h('button', { type: 'button', onClick: () => onClearDay && onClearDay(), style: { marginLeft: 6, border: 0, background: 'transparent', color: 'inherit', cursor: 'pointer' } }, '×')) : null,
+                h(CBtn, {
+                  size: 'sm',
+                  onClick: () => {
+                    const lines = ['# 运行记录 · 第 ' + safe + ' / ' + pages + ' 页', '', ...list.map((r) => '- ' + cWhen(r.startedAt) + ' · ' + statusText(r.status) + ' · ' + r.botName + ' · ' + fmtCost(r.usage) + ' · #' + r.id)];
+                    const blob = new Blob([lines.join('\n')], { type: 'text/markdown;charset=utf-8' });
+                    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'runs-page-' + safe + '.md'; document.body.appendChild(a); a.click();
+                    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 800);
+                  },
+                }, '导出本页 .md'),
+                h(CBtn, { size: 'sm', onClick: () => void load(page), disabled: busy }, '刷新'),
               ),
             }),
             h(
@@ -1944,7 +2107,7 @@
                 ? h('div', { className: NS + '-c-empty' }, h('p', null, '正在读取运行记录…'))
                 : list.length === 0
                   ? h('div', { className: NS + '-c-empty' }, h('p', null, '还没有运行记录。'))
-                  : view.map((r) =>
+                  : list.map((r) =>
                       h(
                         'div',
                         {
@@ -1966,43 +2129,32 @@
                         h('span', { className: 'cv' }, h(IconChevron, { size: 12 })),
                       ),
                     ),
-              runs && (list.length > pageSize || hasMore)
+              pages > 1
                 ? h(
                     'div',
-                    { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 8, paddingTop: 10, borderTop: '1px solid var(--dsw-alias-border-l1)' } },
-                    h(
-                      'span',
-                      { className: NS + '-c-card-count num' },
-                      '第 ' + (safe + 1) + ' / ' + pages + ' 页' + (hasMore ? ' · 还有更早的记录未载入' : ''),
-                    ),
+                    { className: NS + '-c-pager' },
+                    h(CBtn, { size: 'sm', disabled: safe <= 1, onClick: () => setPage(safe - 1) }, '上一页'),
                     h(
                       'div',
-                      { style: { display: 'flex', gap: 6 } },
-                      h(CBtn, { size: 'sm', disabled: safe === 0, onClick: () => setPage(safe - 1) }, '上一页'),
-                      h(CBtn, { size: 'sm', disabled: safe >= pages - 1, onClick: () => setPage(safe + 1) }, '下一页'),
-                      // ⭐ 「加载更多」：每点一次把窗口扩 40 条（每 Bot），
-                      //    直到覆盖服务端的 total —— 这样更早的记录不再是死角。
-                      hasMore
-                        ? h(
-                            CBtn,
-                            {
-                              size: 'sm',
-                              kind: 'primary',
-                              disabled: busy,
-                              onClick: () => {
-                                setLimit((v) => Math.min(v + 40, 500));
-                                setPage(0);
-                              },
-                            },
-                            '加载更早的记录',
-                          )
-                        : null,
+                      { style: { display: 'flex', gap: 4, flexWrap: 'wrap' } },
+                      pageBtns.map((n, i) =>
+                        n === '…'
+                          ? h('span', { key: 'e' + i, style: { padding: '0 4px', color: 'var(--dsw-alias-label-tertiary)' } }, '…')
+                          : h(
+                              CBtn,
+                              { key: n, size: 'sm', kind: n === safe ? 'primary' : undefined, onClick: () => setPage(n) },
+                              String(n),
+                            ),
+                      ),
                     ),
+                    h(CBtn, { size: 'sm', disabled: safe >= pages, onClick: () => setPage(safe + 1) }, '下一页'),
+                    h('span', { className: NS + '-c-card-count num' }, '第 ' + safe + ' / ' + pages + ' 页'),
                   )
                 : null,
             ),
           );
         }
+
 
         // ---------- 开关 / 设置 ----------
         function CSwitch({ value, onChange, disabled }) {
@@ -2142,6 +2294,16 @@
                     }),
                   ),
                 ),
+                h(CRow, {
+                  label: '每日简报',
+                  hint: s.dailyBrief
+                    ? '每天 09:00（本机时间）弹一条昨日报；成功单次不再逐条通知，失败仍通知' + (s.notifySystem === false ? '。注意：系统通知总开关已关闭，不会弹出' : '')
+                    : '关闭 · 仍按上面的通知规则逐条提醒；开启后每天 09:00 汇总昨天',
+                }, h(CSwitch, {
+                  value: s.dailyBrief === true,
+                  onChange: (v) => patch('dailyBrief', v),
+                  disabled: busy,
+                })),
               ),
             ),
             h(
@@ -2187,6 +2349,7 @@
                 notice ? h('div', { style: { marginTop: 8, fontSize: 12, color: 'var(--dsw-alias-state-success-primary)' } }, notice) : null,
               ),
             ),
+            h(ConfigAdvancedV04, { busy }),
           );
         }
 
@@ -2215,6 +2378,9 @@
             void load();
           }, [load]);
 
+          const checks = report?.checks ?? [];
+          const okChecks = checks.filter((c) => c.level === 'ok').length;
+          const allChecksOk = checks.length > 0 && okChecks === checks.length;
           const tone = (level) =>
             level === 'error'
               ? 'var(--dsw-alias-state-error-primary)'
@@ -2230,7 +2396,8 @@
               count: report ? 'v' + report.version : null,
               right: h(
                 'div',
-                { style: { display: 'flex', gap: 8 } },
+                { style: { display: 'flex', gap: 8, alignItems: 'center' } },
+                report ? h(CPill, { tone: allChecksOk ? 'ok' : 'warn' }, okChecks + '/' + checks.length + ' 通过') : null,
                 h(CBtn, { size: 'sm', onClick: () => void load(), disabled: busy }, busy ? '读取中…' : '刷新'),
                 h(CBtn, {
                   size: 'sm',
@@ -2275,11 +2442,40 @@
                         ),
                       ),
                     ),
+              report && allChecksOk ? h('div', { className: NS + '-c-hint', style: { fontSize: 12, lineHeight: '18px', marginTop: 10 } },
+                '下一步：四层都正常，只说明插件加载与可用模型探测没报错；工具副作用登记、价格未知与 CUA Gate 0 在「设置 → 高级」另行核对。',
+              ) : null,
+              report?.text
+                ? h('details', { style: { marginTop: 14 } },
+                    h('summary', { style: { cursor: 'pointer', fontSize: 12, fontWeight: 600, color: LABEL_2 } }, '诊断文本（可复制贴 issue）'),
+                    h('pre', {
+                      style: { margin: '8px 0 0', padding: 10, borderRadius: R_SM, background: BG_L3, fontSize: 11, lineHeight: 1.7, whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace', maxHeight: 240, overflow: 'auto' },
+                    }, report.text),
+                  )
+                : null,
+              report?.env
+                ? h('div', { className: NS + '-c-adv-sec', style: { marginTop: 14 } },
+                    h('div', { className: NS + '-c-adv-title' }, '运行环境'),
+                    h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0,1fr))', gap: 8, marginTop: 8 } },
+                      ...[
+                        ['插件版本', report.env.pluginVersion],
+                        ['加载时间', report.env.loadedAt ? cWhen(report.env.loadedAt) : '—'],
+                        ['Node', report.env.nodeVersion ?? '—'],
+                        ['工具注册', (report.env.registeredCount ?? '—') + ' / ' + (report.env.expectedTools ?? '—')],
+                        ['数据目录', report.env.homeDir],
+                        ['时区', Intl.DateTimeFormat().resolvedOptions().timeZone],
+                      ].map(([k, v]) => h('div', { key: k, className: NS + '-c-kv' }, h('span', null, k), h('b', { style: { wordBreak: 'break-all' } }, String(v)))),
+                    ),
+                  )
+                : null,
             ),
           );
         }
 
         // ---------- 控制台外壳 ----------
+        // v0.4.0：诊断页顶部先展示首跑漏斗（A5），下面是既有四层自检。
+        const ConsoleDoctorWithFunnel = () => h('div', null, h(FunnelCardV04, null), h(CuaGateCardV04, null), h(ConsoleDoctor, null));
+
         function BotConsole() {
           const [tab, setTab] = React.useState('bots');
           const [detailView, setDetailView] = React.useState(false);
@@ -2291,6 +2487,8 @@
           const [err, setErr] = React.useState('');
           const [form, setForm] = React.useState(null);
           const [openRun, setOpenRun] = React.useState(null);
+          const [runsTab, setRunsTab] = React.useState('history');
+          const [runsDay, setRunsDay] = React.useState('');
 
           const bots = data?.bots ?? [];
           const selected = bots.find((b) => b.id === sel) || bots[0] || null;
@@ -2324,6 +2522,7 @@
           }, []);
 
           React.useEffect(() => {
+            funnelOnce('panel_opened');
             void refresh();
           }, [refresh]);
 
@@ -2354,6 +2553,9 @@
                   setDetail(null);
                   setDetailView(false);
                 }
+                if (kind === 'botCreate') funnelOnce('bot_created');
+                if (kind === 'dry') funnelOnce('first_dryrun');
+                if (kind === 'run') funnelOnce('first_realrun');
                 await refresh();
                 if (kind === 'botCreate' && res.value?.id) setSel(res.value.id);
                 if (!res.deleted && sel) await loadDetail(sel);
@@ -2390,9 +2592,11 @@
 
           const today = data?.stats?.todayCostCny ?? 0;
           const pending = bots.reduce(
-            (n, b) => n + (b.pendingConfirmCount || 0) + (b.blocked ? 1 : 0),
+            (n, b) => n + (b.pendingConfirmCount || 0) + (b.awaitingReviewCount || 0) + (b.blocked ? 1 : 0),
             0,
           );
+          const nextRunIso = bots.map((b) => b.goalNextRunAt).filter(Boolean).sort()[0] || '';
+          const waitingBots = bots.filter((b) => b.blocked || b.pendingConfirmCount > 0 || b.awaitingReviewCount > 0).length;
           const hb = data?.heartbeat;
           const hbMin = hb?.lastBeatAt ? Math.max(0, Math.floor((hb.staleMs || 0) / 60_000)) : null;
 
@@ -2429,45 +2633,43 @@
             }),
           );
 
-          const botsView = selected
+          // ⭐ v0.4.0 用户 2026-12-17 要求：概览按 Bot 数量自适应——
+          //   1 个 Bot 保持单行（单卡占满整行）；2 个及以上自动双列。
+          const botsView = bots.length
             ? h(
                 'div',
-                { className: NS + '-c-ws' },
-                h(BotRail, {
-                  bots,
-                  selectedId: selected.id,
-                  onSelect: (id) => {
-                    setSel(id);
-                    setDetailView(false);
-                  },
-                  onCreate: () => setForm({ kind: 'createBot' }),
-                }),
-                h('section', null, h(BotOverview, {
-                  bot: selected,
-                  detail: detail && detail.bot?.id === selected.id ? detail : null,
-                  act,
-                  busy,
-                  onDetail: () => setDetailView(true),
-                  onForm: setForm,
-                  onOpenRun: setOpenRun,
-                  onChanged: () => { if (selected?.id) void loadDetail(selected.id); },
-                })),
-              )
-            : h(
-                CCard,
                 null,
-                h(CCardHead, { title: '开始' }),
                 h(
                   'div',
-                  { className: NS + '-c-card-body' },
+                  { className: NS + '-c-overview-head' },
                   h(
                     'div',
-                    { className: NS + '-c-empty' },
-                    h('p', null, '还没有 Bot。Bot 是一个常驻的 AI 同事：有自己的目标、记忆和工作区；执行前会打快照，随时能回滚。'),
-                    h(CBtn, { kind: 'primary', onClick: () => setForm({ kind: 'createBot' }) }, '新建 Bot'),
+                    null,
+                    h('h2', { className: NS + '-c-overview-title' }, waitingBots > 0 ? '今天，' + bots.length + ' 个 Bot 里 ' + waitingBots + ' 个在等你' : '今天，' + bots.length + ' 个 Bot 正在自己跑'),
+                    h('p', { className: NS + '-c-overview-sub' }, '巡检在跑 · ' + (nextRunIso ? '下次自动执行 ' + cWhen(nextRunIso) : '当前没有自动节奏，可手动执行') + ' · 点任意卡片查看详情 / 执行 / 调目标'),
+                  ),
+                  h('div', { style: { display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', marginLeft: 'auto' } },
+                    h(CBtn, { size: 'sm', onClick: () => { setDetailView(false); setTab('runs'); setRunsTab('brief'); } }, '看今天的简报'),
+                    h(CBtn, { size: 'sm', kind: 'primary', onClick: () => setForm({ kind: 'createBot' }) }, '＋ 新建 Bot'),
                   ),
                 ),
-              );
+                h(BotGrid, {
+                  bots,
+                  onOpen: (id) => {
+                    setSel(id);
+                    setDetailView(true);
+                  },
+                }),
+                h(
+                  'div',
+                  { className: NS + '-c-overview-note' },
+                  '每个 Bot 有独立工作区与快照；真实执行前自动打快照，可在详情页回滚。CUA 打开的是工作区以外的真实应用，快照不能回滚它。',
+                ),
+              )
+            : h(EmptyOverviewV04, {
+                onCreate: (prefill) => setForm({ kind: 'createBot', prefill }),
+                onCreateBlank: () => setForm({ kind: 'createBot' }),
+              });
 
           const detailPane = selected
             ? h(
@@ -2508,11 +2710,23 @@
 
           const other =
             tab === 'runs'
-              ? h(ConsoleRuns, { bots, busy, onOpenRun: setOpenRun })
+              ? h(
+                  'div',
+                  null,
+                  h(
+                    'div',
+                    { className: NS + '-c-subtabs', role: 'tablist' },
+                    h('button', { type: 'button', role: 'tab', 'aria-selected': runsTab === 'history' ? 'true' : 'false', className: NS + '-c-subtab' + (runsTab === 'history' ? ' active' : ''), onClick: () => setRunsTab('history') }, '运行历史'),
+                    h('button', { type: 'button', role: 'tab', 'aria-selected': runsTab === 'brief' ? 'true' : 'false', className: NS + '-c-subtab' + (runsTab === 'brief' ? ' active' : ''), onClick: () => setRunsTab('brief') }, '每日简报'),
+                  ),
+                  runsTab === 'brief'
+                    ? h(DailyBrief, { day: runsDay, onViewDay: (d) => { setRunsDay(d); setRunsTab('history'); } })
+                    : h(ConsoleRuns, { bots, busy, onOpenRun: setOpenRun, day: runsDay, onClearDay: () => setRunsDay('') }),
+                )
               : tab === 'settings'
                 ? h(ConsoleSettings, { bots, busy })
                 : tab === 'doctor'
-                  ? h(ConsoleDoctor)
+                  ? h(ConsoleDoctorWithFunnel)
                   : null;
 
           return h(
@@ -2556,6 +2770,7 @@
                       },
                       '刷新',
                     ),
+                    h(PackImportButtonV04, { label: '导入配方' }),
                     h(
                       CBtn,
                       {
@@ -2596,33 +2811,43 @@
             detailView && alert
               ? h('div', { className: NS + '-c-toast ' + (err ? 'err' : 'ok') }, alert)
               : null,
-            form
-              ? h(
-                  'div',
-                  {
-                    className: NS + '-c-modal',
-                    onMouseDown: (e) => {
-                      if (e.target === e.currentTarget) setForm(null);
-                    },
+            form && form.kind === 'createBot'
+              ? h(NewBotModalV04, {
+                  form,
+                  busy,
+                  onClose: () => setForm(null),
+                  onSubmit: (kind, extra) => {
+                    setForm(null);
+                    void act(kind, { id: undefined, model: {} }, extra);
                   },
-                  h(
+                })
+              : form
+                ? h(
                     'div',
-                    { className: NS + '-c-modal-card' },
-                    h(FormPanel, {
-                      form,
-                      busy,
-                      onClose: () => setForm(null),
-                      onSubmit: (kind, extra) => {
-                        const target =
-                          bots.find((x) => x.id === form.botId) ||
-                          { id: form.botId, name: form.botName, model: {} };
-                        setForm(null);
-                        void act(kind, target, extra);
+                    {
+                      className: NS + '-c-modal',
+                      onMouseDown: (e) => {
+                        if (e.target === e.currentTarget) setForm(null);
                       },
-                    }),
-                  ),
-                )
-              : null,
+                    },
+                    h(
+                      'div',
+                      { className: NS + '-c-modal-card' },
+                      h(FormPanel, {
+                        form,
+                        busy,
+                        onClose: () => setForm(null),
+                        onSubmit: (kind, extra) => {
+                          const target =
+                            bots.find((x) => x.id === form.botId) ||
+                            { id: form.botId, name: form.botName, model: {} };
+                          setForm(null);
+                          void act(kind, target, extra);
+                        },
+                      }),
+                    ),
+                  )
+                : null,
             openRun
               ? h(RunDetailModal, { run: openRun, onClose: () => setOpenRun(null) })
               : null,
@@ -2663,7 +2888,7 @@
             try {
               void fetch('/_dsh-bot/settings', {
                 method: 'POST',
-                headers: { 'content-type': 'application/json' },
+                headers: { 'content-type': 'application/json', 'x-dsh-bot': '1' },
                 body: JSON.stringify({ settings: { sidebarEntry: enabled } }),
               }).catch(() => {});
             } catch {
@@ -2781,4 +3006,3 @@
           // 但绝不能让它把 client 的激活状态搞坏
           report('settings-section-error', String(e?.message ?? e));
         }
-
