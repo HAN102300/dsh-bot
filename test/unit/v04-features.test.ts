@@ -494,3 +494,34 @@ describe('目标类型 × 执行周期绑定', () => {
     expect(second.filter((f) => f.source === 'goal' && f.botId === standingBot.id)).toHaveLength(1);
   });
 });
+
+
+// issue #9 v0.4.1：modelFallback API 校验、清除、配方导入导出。
+describe('issue #9 · modelFallback 配置与配方', () => {
+  it('/bot/update 保存/校验/清除备用模型；相同主模型拒绝', async () => {
+    const bot = await service.create({ name: '备用模型配置', role: '测试', model: { provider: 'acme', model: 'm1', reasoningEffort: 'high' } });
+    const ok = await call('POST', '/_dsh-bot/bot/update', { botId: bot.id, modelFallback: { provider: 'acme', model: 'm2', reasoningEffort: 'low' } });
+    expect(ok.status).toBe(200);
+    expect((await service.get(bot.id)).modelFallback).toEqual({ provider: 'acme', model: 'm2', reasoningEffort: 'low' });
+    const same = await call('POST', '/_dsh-bot/bot/update', { botId: bot.id, model: { provider: 'acme', model: 'm1' }, modelFallback: { provider: 'acme', model: 'm1' } });
+    expect(same.status).toBe(400); expect(String(same.body.message)).toContain('不能与主模型相同');
+    const bad = await call('POST', '/_dsh-bot/bot/update', { botId: bot.id, modelFallback: { provider: 'acme', model: 'nope' } });
+    expect(bad.status).toBe(400); expect(String(bad.body.message)).toContain('没有');
+    const cleared = await call('POST', '/_dsh-bot/bot/update', { botId: bot.id, modelFallback: null });
+    expect(cleared.status).toBe(200); expect((await service.get(bot.id)).modelFallback).toBeUndefined();
+  });
+
+  it('.botpack 导出可选 modelFallback；导入预览校验并在创建时落盘/拒绝无效', async () => {
+    const bot = await service.create({ name: '配方备用模型', role: '测试', model: { provider: 'acme', model: 'm1', reasoningEffort: 'high' }, modelFallback: { provider: 'acme', model: 'm2' } });
+    const exp = await call('GET', '/_dsh-bot/pack/export?botId=' + bot.id);
+    expect(exp.body.value.yaml).toContain('modelFallback');
+    const pack = ['kind: dsh-bot-pack','version: 1','bot:','  name: 配方兜底导入','  role: 测试角色','  budget:','    dailyCny: 1','    monthlyCny: 10','  model:','    provider: acme','    model: m1','  modelFallback:','    provider: acme','    model: m2'].join('\n');
+    const preview = await call('POST', '/_dsh-bot/pack/import', { yaml: pack });
+    expect(preview.status).toBe(200); expect(preview.body.value.preview.modelFallback).toEqual({ provider: 'acme', model: 'm2' });
+    const created = await call('POST', '/_dsh-bot/pack/import', { yaml: pack, confirm: true });
+    expect(created.status).toBe(200); expect((await service.get(created.body.value.bot.id)).modelFallback).toEqual({ provider: 'acme', model: 'm2' });
+    const badYaml = pack.replace('provider: acme\n    model: m2', 'provider: acme\n    model: m1');
+    const bad = await call('POST', '/_dsh-bot/pack/import', { yaml: badYaml });
+    expect(bad.status).toBe(400); expect(String(bad.body.message)).toContain('不能与主模型相同');
+  });
+});

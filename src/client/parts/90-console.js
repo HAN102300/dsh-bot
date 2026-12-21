@@ -1402,6 +1402,8 @@
           const [custom, setCustom] = React.useState('');
           const [provider, setProvider] = React.useState('');
           const [modelName, setModelName] = React.useState('');
+          const [fallbackProvider, setFallbackProvider] = React.useState('');
+          const [fallbackModel, setFallbackModel] = React.useState('');
           const [daily, setDaily] = React.useState('5');
           const [monthly, setMonthly] = React.useState('100');
           const [onExceed, setOnExceed] = React.useState('stop');
@@ -1421,6 +1423,8 @@
             setCustom(p.custom);
             setProvider(bot.model?.provider ?? '');
             setModelName(bot.model?.model ?? '');
+            setFallbackProvider(bot.modelFallback?.provider ?? '');
+            setFallbackModel(bot.modelFallback?.model ?? '');
             setDaily(String(bot.budget?.dailyCny ?? 5));
             setMonthly(String(bot.budget?.monthlyCny ?? 100));
             setOnExceed(bot.budget?.onExceed ?? 'stop');
@@ -1460,6 +1464,8 @@
               budget: { dailyCny: d, monthlyCny: m, onExceed },
               // v0.3.9 刀 3：模型并入同一 POST，避免「名字改了模型没改」的半失败
               model: { provider, model: modelName },
+              // issue #9：不选则 null 清除旧备用模型；后端会校验可用性与不得等于主模型
+              modelFallback: fallbackProvider && fallbackModel ? { provider: fallbackProvider, model: fallbackModel } : null,
             });
             if (res?.error) {
               setErr(res.error);
@@ -1492,6 +1498,12 @@
                   { className: NS + '-c-kv' },
                   h('span', { className: 'k' }, '模型'),
                   h('span', { className: 'v' }, (bot.model?.provider ?? '—') + ' / ' + (bot.model?.model ?? '—')),
+                ),
+                h(
+                  'div',
+                  { className: NS + '-c-kv' },
+                  h('span', { className: 'k' }, '备用模型'),
+                  h('span', { className: 'v' }, bot.modelFallback ? (bot.modelFallback.provider + ' / ' + bot.modelFallback.model + ' · 仅运行中失败时兜底一次') : '未设置（仅主模型）'),
                 ),
                 h(
                   'div',
@@ -1531,6 +1543,7 @@
           }
 
           const modelsFor = providers.find((x) => x?.provider === provider)?.models ?? [];
+          const fallbackModelsFor = providers.find((x) => x?.provider === fallbackProvider)?.models ?? [];
           return h(
             CCard,
             null,
@@ -1591,6 +1604,34 @@
                       ),
                     ),
                   ),
+                ),
+                h(
+                  'div',
+                  { className: NS + '-c-field wide' },
+                  h('label', null, '备用模型（可选，运行中主模型抽风时兜底一次）'),
+                  h(
+                    'div',
+                    { style: { display: 'grid', gridTemplateColumns: '1fr 1fr auto', gap: 8, alignItems: 'center' } },
+                    h('select',
+                      { className: NS + '-c-input', value: fallbackProvider, onChange: (e) => {
+                        const v = e.target.value; setFallbackProvider(v);
+                        const first = providers.find((x) => x?.provider === v)?.models?.[0];
+                        setFallbackModel(first || '');
+                      } },
+                      h('option', { value: '' }, '不设置备用模型'),
+                      // 当前已选 provider 必须有自己的 option，否则原生 select 找不到匹配值，
+                      // 会回退显示第一项「不设置备用模型」——用户选了 trae 却看不到选中状态。
+                      ...(fallbackProvider ? [h('option', { key: '__current_fallback_provider', value: fallbackProvider }, fallbackProvider)] : []),
+                      ...providers.filter((x) => x?.provider !== fallbackProvider).map((x) => h('option', { key: x.provider, value: x.provider }, x.provider)),
+                    ),
+                    h('select',
+                      { className: NS + '-c-input', value: fallbackModel, disabled: !fallbackProvider, onChange: (e) => setFallbackModel(e.target.value) },
+                      h('option', { value: fallbackModel || '' }, fallbackModel || '选择备用模型'),
+                      ...fallbackModelsFor.filter((m) => m !== fallbackModel).map((m) => h('option', { key: m, value: m }, m)),
+                    ),
+                    h(CBtn, { size: 'sm', onClick: () => { setFallbackProvider(''); setFallbackModel(''); }, disabled: !fallbackProvider && !fallbackModel }, '清除'),
+                  ),
+                  h('span', { className: NS + '-c-card-count', style: { marginTop: 4 } }, '主模型运行中 INTERNAL / 空输出且同模型重试仍失败后，才换它再试一次；费用按各自模型计。不影响运行前渠道兜底。'),
                 ),
                 h(
                   'div',

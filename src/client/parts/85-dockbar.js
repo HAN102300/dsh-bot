@@ -221,7 +221,7 @@
             try {
               const r = await fetch('/_dsh-bot/run', {
                 method: 'POST',
-                headers: { 'content-type': 'application/json' },
+                headers: { 'content-type': 'application/json', 'x-dsh-bot': '1' },
                 // confirm: true —— 用户已在上一步的确认浮层里显式点过（演习同样需要，
                 // 这是 /run 路由的既有安全设计：任何执行都必须带显式确认）
                 body: JSON.stringify({ botId: shown.id, dryRun, confirm: true }),
@@ -262,7 +262,7 @@
             try {
               const r = await fetch('/_dsh-bot/bot/model', {
                 method: 'POST',
-                headers: { 'content-type': 'application/json' },
+                headers: { 'content-type': 'application/json', 'x-dsh-bot': '1' },
                 body: JSON.stringify({ botId: shown.id, provider, model }),
               });
               const j = await r.json();

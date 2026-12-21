@@ -1428,9 +1428,10 @@ console.log(
     ['快照列表', '全量快照弹窗'], ['文件数为 0 的快照也是真实记录', '空快照说明'],
     ['每日简报', '通知设置开关'], ['dsh-bot:lastBriefDay', '每日只提醒一次'], ['dsh-bot:lastSeenRunAt', '通知水位'],
     ['模型价格与免费名单', 'B3 标题'], ['保存免费名单', '免费名单输入'], ['unknownPrices', '未知价清单'],
-    ['电脑操作 · CUA Gate 0', '设置与诊断 Gate0'], ['CUA 能力 · Gate 0', '诊断 CUA 卡'],
+    ['电脑操作 · 实验性（仅手动）', '设置高级 CUA 说明'], ['电脑操作（实验性 · 仅手动）', '诊断 CUA 状态卡'], ['用电脑操作执行…', '可用的手动 CUA 入口'], ['打开会话并继续', 'Client 可见会话握手'], ['dsh-bot-cua-v1', '专用受限 preset 说明'],
     ['导入配方', '顶栏导入入口'], ['看今天的简报', 'Hero 简报快捷入口'], ['上一轮进展', '目标卡进展框'],
     ['最近使用', '目标卡最近工具'], ['工具白名单', '目标卡白名单'], ['全部工具（含已登记）', 'B2 说明'],
+    ['备用模型（可选，运行中主模型抽风时兜底一次）', 'fallback 配置 UI'], ['备用模型接管', 'run 详情 fallback 徽标'], ['已由备用模型接管一次', 'run 摘要 fallback 提示'],
     ['拖入或选择一个 .botpack.yaml', '融合导入步骤窗'], ['用示例 .botpack.yaml', '导入示例'], ['预览通过 · 尚未创建', '导入预览态'],
     ['配方预填', '新建窗配方状态'], ['每日预算上限（¥）', '新建窗预算'], ['执行周期模式', '新建窗周期分段'], ['CUA 授权保持关闭', '新建窗安全边界'],
     ['常驻守护 · 按周期反复执行', '常驻守护周期说明'], ['一次性 · 仅手动执行，不设周期。', '一次性仅手动说明'], ['不会每天/每周重复跑', '一次性不复用周期控件'],
@@ -1439,6 +1440,22 @@ console.log(
     if (!src.includes(needle)) { console.log('❌ 缺 P1/P2 能力：' + label + '（' + needle + '）'); process.exit(1); }
   }
   console.log('✅ P1/P2 生产 bundle 能力标记齐全（记忆两层、快照弹窗、简报通知、设置清单、诊断 Gate、入口与目标）');
+
+  // issue #9 回归：备用模型选择 provider 后必须保留当前 option，否则原生 select 会回显首项「不设置备用模型」。
+  if (!src.includes('__current_fallback_provider')) {
+    console.log('❌ 备用模型缺少当前 provider 的 option，选择后会回显「不设置备用模型」');
+    process.exit(1);
+  }
+  console.log('✅ 备用模型选中 provider 后保留当前 option');
+
+  // issue #10 回归：所有 POST fetch 都必须带 x-dsh-bot，否则会触发 CSRF_HEADER_REQUIRED。
+  const postFetchCount = (src.match(/method:\s*'POST'/g) || []).length;
+  const csrfHeaderCount = (src.match(/'x-dsh-bot':\s*'1'/g) || []).length;
+  if (postFetchCount === 0 || csrfHeaderCount < postFetchCount) {
+    console.log('❌ POST fetch 缺少 x-dsh-bot 头：' + csrfHeaderCount + '/' + postFetchCount);
+    process.exit(1);
+  }
+  console.log('✅ POST fetch CSRF 头覆盖 ' + csrfHeaderCount + '/' + postFetchCount);
 }
 
 console.log('\n=== 全部通过 ===');

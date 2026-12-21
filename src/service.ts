@@ -16,6 +16,7 @@ import {
   BotError,
   type BotIdentity,
   type BotModel,
+  type BotModelFallback,
   type BotPluginConfig,
   type BotSummary,
   type BotBudget,
@@ -296,6 +297,7 @@ export class BotService {
     role: string;
     avatar?: string;
     model?: Partial<BotModel>;
+    modelFallback?: BotModelFallback;
     budget?: Partial<BotBudget>;
     systemPromptExtra?: string;
   }): Promise<BotIdentity> {
@@ -335,6 +337,7 @@ export class BotService {
         allowComputerUse: false,
       },
       systemPromptExtra: input.systemPromptExtra,
+      ...(input.modelFallback ? { modelFallback: input.modelFallback } : {}),
     };
 
     // 建目录

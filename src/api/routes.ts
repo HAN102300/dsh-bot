@@ -280,6 +280,25 @@ export interface BotApiRoute {
  * @param service BotService 实例
  * @param runAction 执行动作的注入点（由插件入口提供，避免 API 层依赖 Runner）
  */
+/** issue #9：备用模型只接受可用 provider/model；空值/null 表示清除。 */
+function normalizeModelFallback(raw: any, known: any[], primary?: { provider?: string; model?: string }): { provider: string; model: string; reasoningEffort?: 'low' | 'high' | 'max' } | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (typeof raw !== 'object' || Array.isArray(raw)) throw new BotError('INVALID_ARGS', 'modelFallback 需要对象或 null');
+  const provider = String(raw.provider ?? '').trim();
+  const model = String(raw.model ?? '').trim();
+  if (!provider && !model) return undefined;
+  if (!provider || !model) throw new BotError('INVALID_ARGS', '备用模型需要同时提供 provider 与 model');
+  if (primary && primary.provider === provider && primary.model === model) throw new BotError('INVALID_ARGS', '备用模型不能与主模型相同');
+  if (known.length > 0) {
+    const hit = known.find((x) => x.provider === provider);
+    if (!hit) throw new BotError('INVALID_ARGS', `备用模型 provider「${provider}」不在当前可用列表。可用：${known.map((x) => x.provider).join(', ')}`);
+    if (hit.models && hit.models.length > 0 && !hit.models.includes(model)) throw new BotError('INVALID_ARGS', `备用模型 provider「${provider}」下没有「${model}」。可用：${hit.models.join(', ')}`);
+  }
+  const effort = raw.reasoningEffort === undefined || raw.reasoningEffort === null || raw.reasoningEffort === '' ? undefined : String(raw.reasoningEffort);
+  if (effort && !['low', 'high', 'max'].includes(effort)) throw new BotError('INVALID_ARGS', '备用模型 reasoningEffort 只能是 low / high / max');
+  return { provider, model, ...(effort ? { reasoningEffort: effort as 'low' | 'high' | 'max' } : {}) };
+}
+
 export function makeBotApiRoutes(
   service: BotService,
   runAction: {
@@ -305,6 +324,8 @@ export function makeBotApiRoutes(
     getSettingsOverrides?: (botId?: string) => Promise<string[]>;
     /** 诊断聚合（v0.3.5 刀 2）：四层状态，只读，端点自身永远 200 */
     doctor?: () => Promise<any>;
+    /** v0.4.1 实验性手动 CUA 协调器（可选宿主服务） */
+    cua?: any;
     /**
      * 运行时模型兜底（issue #3）：Bot 绑定的 provider 在当前环境不存在时，
      * 解析出一个真实可用的 provider/model。返回 fallbackUsed 表示发生了切换。
@@ -465,43 +486,32 @@ export function makeBotApiRoutes(
             }
             patch.capabilities = cap;
           }
-          if (Object.keys(patch).length === 0 && cadencePatch === undefined) {
           // v0.3.9 刀 3：模型并入同一 POST —— 此前资料/模型/预算要三次请求，
           // 中途失败会留下「名字改了模型没改」的脏状态。
           if (body?.model && typeof body.model === 'object') {
             const provider = String(body.model.provider ?? '').trim();
             const model = String(body.model.model ?? '').trim();
-            if (!provider || !model) {
-              throw new BotError('INVALID_ARGS', '需要 model.provider 与 model.model');
-            }
+            if (!provider || !model) throw new BotError('INVALID_ARGS', '需要 model.provider 与 model.model');
             const known = (await runAction.getAvailableModels?.()) ?? [];
             if (known.length > 0) {
               const hit = known.find((x) => x.provider === provider);
-              if (!hit) {
-                throw new BotError(
-                  'INVALID_ARGS',
-                  `当前环境没有 provider「${provider}」。可用：` + known.map((x) => x.provider).join(', '),
-                );
-              }
-              if (hit.models && hit.models.length > 0 && !hit.models.includes(model)) {
-                throw new BotError(
-                  'INVALID_ARGS',
-                  `provider「${provider}」下没有模型「${model}」。可用：` + hit.models.join(', '),
-                );
-              }
+              if (!hit) throw new BotError('INVALID_ARGS', `当前环境没有 provider「${provider}」。可用：` + known.map((x) => x.provider).join(', '));
+              if (hit.models && hit.models.length > 0 && !hit.models.includes(model)) throw new BotError('INVALID_ARGS', `provider「${provider}」下没有模型「${model}」。可用：` + hit.models.join(', '));
             }
             const cur = await service.get(botId);
-            patch.model = {
-              provider,
-              model,
-              reasoningEffort: body.model.reasoningEffort ?? cur.model?.reasoningEffort ?? 'high',
-            };
+            patch.model = { provider, model, reasoningEffort: body.model.reasoningEffort ?? cur.model?.reasoningEffort ?? 'high' };
           }
 
+          // issue #9：可选备用模型；null/空对象清除，不传保持原值。
+          if (body && Object.prototype.hasOwnProperty.call(body, 'modelFallback')) {
+            const curForFallback = await service.get(botId);
+            const knownForFallback = (await runAction.getAvailableModels?.()) ?? [];
+            patch.modelFallback = normalizeModelFallback(body.modelFallback, knownForFallback, patch.model ?? curForFallback.model);
+          }
 
+          if (Object.keys(patch).length === 0 && cadencePatch === undefined) {
             throw new BotError('INVALID_ARGS', '没有可更新的字段');
           }
-
           const next = await service.update(botId, patch);
           if (cadencePatch !== undefined) {
             const goal = await service.getGoal(botId);
@@ -1908,7 +1918,7 @@ export function makeBotApiRoutes(
         const botId = String(url.searchParams.get('botId') || '');
         const bot = await service.get(botId);
         const goal = await service.getGoal(botId).catch(() => undefined);
-        const pack: any = { kind: 'dsh-bot-pack', version: 1, bot: { name: bot.name, role: bot.role, goal: goal?.description || '', cadence: goal?.type === 'standing' ? (goal?.cadence || '') : '', goalType: goal?.type || 'standing', budget: { dailyCny: bot.budget.dailyCny, monthlyCny: bot.budget.monthlyCny, onExceed: bot.budget.onExceed }, model: { provider: bot.model.provider, model: bot.model.model, reasoningEffort: bot.model.reasoningEffort }, allowedTools: Array.isArray(bot.capabilities.allowedTools) ? bot.capabilities.allowedTools.filter((x) => x !== 'cua' && x !== 'cua_run_code') : undefined, systemPromptExtra: bot.systemPromptExtra || '' } };
+        const pack: any = { kind: 'dsh-bot-pack', version: 1, bot: { name: bot.name, role: bot.role, goal: goal?.description || '', cadence: goal?.type === 'standing' ? (goal?.cadence || '') : '', goalType: goal?.type || 'standing', budget: { dailyCny: bot.budget.dailyCny, monthlyCny: bot.budget.monthlyCny, onExceed: bot.budget.onExceed }, model: { provider: bot.model.provider, model: bot.model.model, reasoningEffort: bot.model.reasoningEffort }, ...(bot.modelFallback ? { modelFallback: bot.modelFallback } : {}), allowedTools: Array.isArray(bot.capabilities.allowedTools) ? bot.capabilities.allowedTools.filter((x) => x !== 'cua' && x !== 'cua_run_code') : undefined, systemPromptExtra: bot.systemPromptExtra || '' } };
         writeJson(res, 200, { ok: true, value: { yaml: stringifyYaml(pack), fileName: (bot.name || 'bot').replace(/[^a-z0-9\u4e00-\u9fff_-]+/gi, '-') + '.botpack.yaml' } });
       } catch (e) { writeError(res, e); }
     } },
@@ -1927,16 +1937,61 @@ export function makeBotApiRoutes(
         const cadence = String(b.cadence ?? '').trim();
         if (cadence && !isValidCron(cadence)) throw new BotError('INVALID_ARGS', '配方执行周期不是合法 5 段 cron');
         const allowed = Array.isArray(b.allowedTools) ? b.allowedTools.filter((x: any) => typeof x === 'string' && x !== 'cua' && x !== 'cua_run_code' && !x.startsWith('cua_')).map((x: string) => x.trim()).filter(Boolean) : [];
-        const ignoredKeys = Object.keys(raw).filter((k) => !['kind', 'version', 'bot'].includes(k)).concat(Object.keys(b).filter((k) => !['name', 'role', 'goal', 'cadence', 'goalType', 'budget', 'model', 'allowedTools', 'systemPromptExtra'].includes(k)));
+        const ignoredKeys = Object.keys(raw).filter((k) => !['kind', 'version', 'bot'].includes(k)).concat(Object.keys(b).filter((k) => !['name', 'role', 'goal', 'cadence', 'goalType', 'budget', 'model', 'modelFallback', 'allowedTools', 'systemPromptExtra'].includes(k)));
+        const knownForPack = (await runAction.getAvailableModels?.()) ?? [];
+        const packFallback = normalizeModelFallback(b.modelFallback, knownForPack, b.model && typeof b.model === 'object' ? { provider: b.model.provider, model: b.model.model } : undefined);
         const packGoalType = (b.goalType === 'standing' ? 'standing' : 'one-shot') as 'standing' | 'one-shot';
         if (cadence && packGoalType !== 'standing') throw new BotError('INVALID_ARGS', '配方里的目标类型是一次性，不能带周期 cadence；改为 goalType: standing 或移除 cadence');
-        const preview = { name, role, goal: String(b.goal ?? ''), cadence: packGoalType === 'standing' ? cadence : '', goalType: packGoalType, budget: { dailyCny: daily, monthlyCny: monthly, onExceed: (b.budget?.onExceed === 'downgrade' ? 'downgrade' : 'stop') as 'stop' | 'downgrade' }, allowedTools: allowed, ignoredKeys: [...new Set(ignoredKeys)], allowComputerUse: false };
+        const preview = { name, role, goal: String(b.goal ?? ''), cadence: packGoalType === 'standing' ? cadence : '', goalType: packGoalType, budget: { dailyCny: daily, monthlyCny: monthly, onExceed: (b.budget?.onExceed === 'downgrade' ? 'downgrade' : 'stop') as 'stop' | 'downgrade' }, allowedTools: allowed, ...(packFallback ? { modelFallback: packFallback } : {}), ignoredKeys: [...new Set(ignoredKeys)], allowComputerUse: false };
         if (body?.confirm !== true) { writeJson(res, 200, { ok: true, value: { preview, created: false } }); return; }
-        const created = await service.create({ name, role, budget: { dailyCny: daily, monthlyCny: monthly, onExceed: preview.budget.onExceed }, systemPromptExtra: String(b.systemPromptExtra ?? '') });
+        const created = await service.create({ name, role, budget: { dailyCny: daily, monthlyCny: monthly, onExceed: preview.budget.onExceed }, systemPromptExtra: String(b.systemPromptExtra ?? ''), ...(preview.modelFallback ? { modelFallback: preview.modelFallback } : {}) });
         if (allowed.length) await service.update(created.id, { capabilities: { ...created.capabilities, allowedTools: allowed, allowComputerUse: false } });
         let goal: any;
         if (preview.goal) { goal = createGoal('goal_' + Date.now().toString(36), { description: preview.goal, type: preview.goalType, cadence: preview.goalType === 'standing' ? (cadence || undefined) : undefined }, new Date().toISOString()); await service.saveGoal(created.id, goal); }
         writeJson(res, 200, { ok: true, value: { preview, created: true, bot: created, goal } });
+      } catch (e) { writeError(res, e); }
+    } },
+    // ----------------------------------------------------------
+    // v0.4.1 · 实验性手动 CUA（受管可见会话；仅用户确认的手动真实运行）
+    // ----------------------------------------------------------
+    { kind: 'exact', path: `${API_PREFIX}/cua/status`, handler: async (req, res) => {
+      if (req.method !== 'GET') { writeJson(res, 405, { ok: false, code: 'METHOD_NOT_ALLOWED' }); return; }
+      try {
+        const c = (runAction as any).cua; if (!c) { writeJson(res, 503, { ok: false, code: 'CUA_UNAVAILABLE', message: 'CUA 协调器未加载' }); return; }
+        const url = new URL(String(req.url || '/'), 'http://localhost');
+        writeJson(res, 200, { ok: true, value: await c.status(String(url.searchParams.get('botId') || '') || undefined) });
+      } catch (e) { writeError(res, e); }
+    } },
+    { kind: 'exact', path: `${API_PREFIX}/cua/run`, handler: async (req, res) => {
+      if (req.method !== 'POST') { writeJson(res, 405, { ok: false, code: 'METHOD_NOT_ALLOWED' }); return; }
+      try {
+        const body: any = await readJsonBody(req);
+        if (body?.confirm !== true) throw new BotError('CONFIRM_REQUIRED', '启动电脑操作必须先显式确认（confirm:true）');
+        if (body?.dryRun === true) throw new BotError('INVALID_ARGS', '演习不会调用电脑操作；电脑操作只支持手动真实运行');
+        const c = (runAction as any).cua; if (!c) throw new BotError('INTERNAL', 'CUA 协调器未加载');
+        const r = await c.start(String(body?.botId || ''), typeof body?.task === 'string' ? body.task.slice(0, 4000) : undefined);
+        if (!r.ok) { writeJson(res, 200, { ok: false, code: r.code, message: r.message }); return; }
+        writeJson(res, 200, { ok: true, value: { runId: r.runId, sessionId: r.sessionId } });
+      } catch (e) { writeError(res, e); }
+    } },
+    { kind: 'exact', path: `${API_PREFIX}/cua/ready`, handler: async (req, res) => {
+      if (req.method !== 'POST') { writeJson(res, 405, { ok: false, code: 'METHOD_NOT_ALLOWED' }); return; }
+      try {
+        const body: any = await readJsonBody(req);
+        if (body?.confirm !== true) throw new BotError('CONFIRM_REQUIRED', '会话启动确认需要 confirm:true');
+        const c = (runAction as any).cua; if (!c) throw new BotError('INTERNAL', 'CUA 协调器未加载');
+        const r = await c.focusReady(String(body?.runId || ''), String(body?.sessionId || ''));
+        writeJson(res, 200, r.ok ? { ok: true, value: true } : { ok: false, code: 'CUA_READY_FAILED', message: r.message });
+      } catch (e) { writeError(res, e); }
+    } },
+    { kind: 'exact', path: `${API_PREFIX}/cua/stop`, handler: async (req, res) => {
+      if (req.method !== 'POST') { writeJson(res, 405, { ok: false, code: 'METHOD_NOT_ALLOWED' }); return; }
+      try {
+        const body: any = await readJsonBody(req);
+        if (body?.confirm !== true) throw new BotError('CONFIRM_REQUIRED', '停止电脑操作需要 confirm:true');
+        const c = (runAction as any).cua; if (!c) throw new BotError('INTERNAL', 'CUA 协调器未加载');
+        const r = await c.stop(body?.runId ? String(body.runId) : undefined);
+        writeJson(res, 200, r.ok ? { ok: true, value: true } : { ok: false, code: 'CUA_STOP_FAILED', message: r.message });
       } catch (e) { writeError(res, e); }
     } },
     // ----------------------------------------------------------

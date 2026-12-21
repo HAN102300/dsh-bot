@@ -206,6 +206,7 @@
 
           const toolRow = (t, i) => {
             const cua = t.name === 'cua' || t.name === 'cua_run_code';
+            const fallbackUsed = !!(t.args && t.args.modelFallbackUsed === true);
             // P1：原始 /bot run 的工具 result 是 string，aggregate 给的是 resultPreview；
             // 两种入口都能展开看到 args 与结果，不再只显示「没有记录额外错误」。
             let rawResult = '';
@@ -229,6 +230,7 @@
                 { style: { display: 'flex', alignItems: 'center', gap: 8, padding: '6px 8px', cursor: 'pointer', listStyle: 'none', fontSize: 11, color: LABEL_1 } },
                 h('span', { style: { color: LABEL_3, flexShrink: 0, width: 56 } }, nfmt(t.durationMs) + 'ms'),
                 h('span', { style: { fontFamily: 'ui-monospace, monospace' } }, t.name),
+                fallbackUsed ? h(Badge, { tone: 'brand' }, '备用模型接管') : null,
                 t.blocked ? h(Badge, { tone: 'warn' }, '策略/演习拦截') : null,
                 t.error ? h(Badge, { tone: 'err' }, t.error.code || '错误') : null,
                 cua ? h(Badge, { tone: 'warn' }, '外部操作 · 不可回滚') : null,
@@ -237,6 +239,7 @@
               h(
                 'div',
                 { style: { padding: '6px 10px 8px', borderTop: `1px solid ${BORDER_L1}` } },
+                fallbackUsed ? h('div', { style: { fontSize: 11, color: LABEL_1, lineHeight: 1.7, marginBottom: 4 } }, '主模型 ' + String(t.args?.modelFallbackFrom || '') + ' 运行中 ' + String(t.args?.modelFallbackReason || 'INTERNAL') + '；同模型重试后改由备用模型 ' + String(t.args?.modelFallbackTo || '') + ' 重试一次并接管。费用按两次实际调用合并。') : null,
                 t.blocked?.reason ? h('div', { style: { fontSize: 11, color: WARN, whiteSpace: 'pre-wrap', lineHeight: 1.6 } }, t.blocked.reason) : null,
                 t.error ? h('div', { style: { fontSize: 11, color: ERR, whiteSpace: 'pre-wrap', lineHeight: 1.6 } }, (t.error.code ? t.error.code + ': ' : '') + (t.error.message ?? '')) : null,
                 cua ? h('div', { style: { fontSize: 11, color: WARN, lineHeight: 1.7, marginTop: 2 } }, '电脑操作在 Bot 工作区之外；工作区快照不能回滚它。审计只保留脱敏的方法 / 应用 / 结果码。') : null,
@@ -319,6 +322,7 @@
                 ),
                 run.snapshotId ? h('div', { style: { fontSize: 11, color: LABEL_3, marginTop: 8 } }, '执行前快照：' + run.snapshotId) : null,
                 run.modelFallback ? h('div', { style: { fontSize: 11, color: WARN, padding: '6px 8px', borderRadius: R_SM, background: BG_L3, marginTop: 8 } }, '⚠ ' + run.modelFallback) : null,
+                stepList.some((x) => x.args && x.args.modelFallbackUsed === true) ? h('div', { style: { fontSize: 11, color: WARN, padding: '6px 8px', borderRadius: R_SM, background: BG_L3, marginTop: 8 } }, '⚠ 主模型运行中失败，已由备用模型接管一次；这是真实调用，费用按各自模型合并。') : null,
                 run.error ? h('div', { style: { fontSize: 11, color: ERR, padding: '6px 8px', borderRadius: R_SM, background: BG_L3, marginTop: 8 } }, run.error.code + ': ' + run.error.message) : null,
 
                 // A2 演习预览

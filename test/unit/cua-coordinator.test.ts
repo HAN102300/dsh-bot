@@ -1,0 +1,68 @@
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import fsp from 'node:fs/promises'; import os from 'node:os'; import path from 'node:path';
+import { BotService } from '../../src/service.js'; import { DEFAULT_CONFIG } from '../../src/index.js'; import { CuaCoordinator } from '../../src/cua/coordinator.js';
+let root: string; let service: BotService;
+async function waitRun(botId: string, runId: string) { for (let i = 0; i < 60; i++) { try { const r = await service.getRun(botId, runId); if (r) return r; } catch { /* not yet saved */ } await new Promise((r) => setTimeout(r, 20)); } return await service.getRun(botId, runId); }
+beforeEach(async () => { root = await fsp.mkdtemp(path.join(os.tmpdir(), 'dsh-bot-cua-')); service = new BotService({}, { ...DEFAULT_CONFIG, homeDir: root }); });
+afterEach(async () => { await fsp.rm(root, { recursive: true, force: true }); });
+async function mkBot() { return service.create({ name: 'CUA测试', role: '测试电脑操作', model: { provider: 'deepseek', model: 'deepseek-flash', reasoningEffort: 'high' } }); }
+function fakeCtx(waitImpl: any, over: any = {}) {
+ const info: any = { registrations: 0, prompts: [] as any[], cancelled: [] as any[], selectCalls: [] as any[] };
+ const live = { model: { select: (sel: any) => { info.selectCalls.push(sel); } }, cancel: (reason: any, opts: any) => { info.cancelled.push({ reason, opts }); return Promise.resolve(); }, whenIdle: () => Promise.resolve(), session: { id: 's1' } };
+ const svcs: any = {
+  agentPresets: { register: async (d: any) => { info.registrations++; info.definition = d; return async () => {}; }, resolve: async (id: string) => ({ id, broken: null }) },
+  sessionController: { create: async (o: any) => { info.createArg = o; return { sessionId: 's1', agentPreset: 'dsh-bot-cua-v1' }; }, prompt: async (p: any, signal: any) => { info.prompts.push(p); return { accepted: true }; }, wait: waitImpl, cancel: async (x: any) => { info.cancelled.push({ session: x.sessionId }); return { accepted: true }; } },
+  agents: { get: (id: string) => id === 's1' ? live : undefined }, sessionProjections: { getProjections: () => ({ values: { tokenUsage: over.usage ?? { uncachedInputTokens: 100, cacheReadTokens: 10, cacheWriteTokens: 5, outputTokens: 40 } } }) },
+ }; return { ctx: { get: (n: string) => svcs[n] }, info };
+}
+describe('v0.4.1 实验性手动 CUA 协调器（fake host）', () => {
+ it('专用受限 preset 注册 → start 等可见会话 → ready 选模型/prompt → wait idle 保存脱敏 RunRecord 并释放锁', async () => {
+  const bot = await service.update((await mkBot()).id, { capabilities: { allowShell: false, allowNetwork: true, allowWriteOutsideWorkspace: false, allowComputerUse: true, allowedTools: ['cua'] } });
+  const { ctx, info } = fakeCtx(async () => ({ reason: 'idle', output: { records: [{ type: 'assistant/message', text: 'CUA_RESULT: DONE not saved raw' }] } }));
+  const c = new CuaCoordinator({ ctx, service, newId: (p) => p + '_test' });
+  const st = await c.status(bot.id); expect(st.code).toBe('READY'); expect(st.available).toBe(true);
+  const started = await c.start(bot.id, '打开记事本'); expect(started.ok).toBe(true); expect(started.sessionId).toBe('s1');
+  expect(info.definition.id).toBe('dsh-bot-cua-v1'); expect(JSON.stringify(info.definition.plugins)).toContain('cua_run_code'); expect(JSON.stringify(info.definition.plugins)).not.toContain('tool-pwsh'); expect(info.definition.plugins.find((p: any) => p.id === 'tool-registry-native').config.allow).toEqual(['cua_run_code']);
+  expect(info.createArg.agentPreset).toBe('dsh-bot-cua-v1'); expect(info.createArg.cwd).toBe(bot.workspace); expect(info.prompts).toHaveLength(0);
+  const busy = await c.status(bot.id); expect(busy.code).toBe('BUSY'); expect(busy.active.sessionId).toBe('s1');
+  expect((await c.start(bot.id)).ok).toBe(false);
+  const ready = await c.focusReady(started.runId!, 's1'); expect(ready.ok).toBe(true); expect(info.prompts).toHaveLength(1); expect(info.selectCalls[0]).toEqual({ provider: 'deepseek', model: 'deepseek-flash', reasoningEffort: 'high' });
+  const rec = await waitRun(bot.id, started.runId!);
+  expect(rec.status).toBe('success'); expect(rec.trigger).toBe('manual'); expect(rec.dryRun).toBe(false); expect(rec.cua?.status).toBe('completed'); expect(rec.cua?.redacted).toBe(true); expect(rec.cua?.pendingInput).toBeUndefined(); expect(rec.cua?.sessionId).toBe('s1'); expect(JSON.stringify(rec)).not.toContain('not saved raw');
+  expect(rec.usage.costKind).toBe('exact'); expect(rec.usage.inputTokens).toBe(115); expect(rec.usage.outputTokens).toBe(40);
+  await expect(fsp.stat(path.join(root, 'cua-desktop.lock'))).rejects.toThrow(); const after = await c.status(bot.id); expect(after.code).toBe('READY'); expect(after.active.stage).toBe('completed');
+ });
+ it('input-required 授权等待期间退避，不忙循环饿死宿主事件循环', async () => {
+  const bot = await service.update((await mkBot()).id, { capabilities: { allowShell: false, allowNetwork: true, allowWriteOutsideWorkspace: false, allowComputerUse: true, allowedTools: ['cua'] } });
+  let waitCalls = 0; const { ctx } = fakeCtx(async () => { waitCalls++; return { reason: 'input-required', state: { pendingInput: ['question'] } }; });
+  const c = new CuaCoordinator({ ctx, service, newId: (p) => p + '_busy' }); const s = await c.start(bot.id); expect(s.ok).toBe(true); expect((await c.focusReady(s.runId!, 's1')).ok).toBe(true);
+  await new Promise((r) => setTimeout(r, 220)); expect(waitCalls).toBeLessThanOrEqual(2); const st = await c.status(bot.id); expect(st.active.stage).toBe('waiting_approval'); expect(st.active.pendingInput).toEqual(['question']);
+  expect((await c.stop(s.runId!)).ok).toBe(true); const rec = await waitRun(bot.id, s.runId!); expect(rec.status).toBe('aborted'); expect(waitCalls).toBeLessThanOrEqual(3);
+ });
+ it('任务未完成或缺少明确完成标记时不能记为 success', async () => {
+  const bot0 = await mkBot(); const caps = { allowShell: false, allowNetwork: true, allowWriteOutsideWorkspace: false, allowComputerUse: true, allowedTools: ['cua'] };
+  for (const [suffix, text] of [['notdone', '应用未运行，没有操作。CUA_RESULT: NOT_DONE: 应用未运行'], ['nomarker', '我做完了']] as const) {
+    const bot = await service.update(bot0.id, { capabilities: caps }); let n = 0; const { ctx } = fakeCtx(async () => ({ reason: 'idle', output: { records: [{ type: 'assistant/message', text }] } }));
+    const c = new CuaCoordinator({ ctx, service, newId: (p) => p + '_' + suffix + '_' + (++n) });
+    // 每次重新取 bot 和 runId，避免同名覆盖；不同 id 由计数器保证。
+    const s = await c.start(bot.id); expect(s.ok).toBe(true); expect((await c.focusReady(s.runId!, 's1')).ok).toBe(true); const rec = await waitRun(bot.id, s.runId!);
+    expect(rec.status).toBe('failed'); expect(rec.cua?.status).toBe('failed'); expect(rec.error?.code).toBe('CUA_FAILED'); expect(JSON.stringify(rec)).not.toContain('应用未运行，没有操作');
+  }
+ });
+ it('stop 取消宿主会话、清队列、等待释放并记为 aborted/stopped', async () => {
+  const bot = await service.update((await mkBot()).id, { capabilities: { allowShell: false, allowNetwork: true, allowWriteOutsideWorkspace: false, allowComputerUse: true, allowedTools: ['cua'] } });
+  const waitImpl = (o: any, signal: AbortSignal) => new Promise((_, reject) => { signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' }))); });
+  const { ctx, info } = fakeCtx(waitImpl); const c = new CuaCoordinator({ ctx, service, newId: (p) => p + '_stop' });
+  const s = await c.start(bot.id); expect(s.ok).toBe(true); await c.focusReady(s.runId!, 's1'); await new Promise((r) => setTimeout(r, 10));
+  expect((await c.stop(s.runId!)).ok).toBe(true);
+  const rec = await waitRun(bot.id, s.runId!); expect(rec.status).toBe('aborted'); expect(rec.cua?.status).toBe('stopped'); expect(info.cancelled.some((x: any) => x.opts && x.opts.keepInbox === false)).toBe(true);
+  await expect(fsp.stat(path.join(root, 'cua-desktop.lock'))).rejects.toThrow();
+ });
+ it('未开启 CUA 的 Bot、缺宿主服务、等待 openSession 超时都不执行；不退回 agentless', async () => {
+  const bot = await mkBot(); const { ctx } = fakeCtx(async () => ({ reason: 'idle', output: { records: [] } })); const c = new CuaCoordinator({ ctx, service, newId: (p) => p + '_no' });
+  expect((await c.status(bot.id)).code).toBe('BOT_NOT_ENABLED'); expect((await c.start(bot.id)).code).toBe('BOT_NOT_ENABLED');
+  const empty = new CuaCoordinator({ ctx: { get: () => undefined }, service, newId: (p) => p + '_u' }); const st = await empty.status(); expect(st.code).toBe('HOST_UNAVAILABLE'); expect(st.available).toBe(false);
+  const b2 = await service.update(bot.id, { capabilities: { ...bot.capabilities, allowComputerUse: true, allowedTools: ['cua'] } }); const c2 = new CuaCoordinator({ ctx, service, newId: (p) => p + '_timeout' }); const s = await c2.start(b2.id);
+  expect(s.ok).toBe(true); const stop = await c2.stop(s.runId!); expect(stop.ok).toBe(true); await new Promise((r) => setTimeout(r, 20)); const rec = await service.getRun(b2.id, s.runId!); expect(rec.status).toBe('aborted');
+ });
+});

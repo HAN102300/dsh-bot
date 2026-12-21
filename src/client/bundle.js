@@ -1368,7 +1368,7 @@ function report(status, detail) {
   try {
     fetch('/_dsh-bot/client-status', {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', 'x-dsh-bot': '1' },
       body: JSON.stringify({ status, detail: detail ?? null, version: BOT_BUILD, at: new Date().toISOString() }),
     }).catch(() => {});
   } catch {
@@ -1448,7 +1448,7 @@ report('bundle-executing', 'v2 design-system');
 try {
   fetch('/_dsh-bot/client-status', {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', 'x-dsh-bot': '1' },
     body: JSON.stringify({ status: 'sentinel', detail: 'bundle file evaluated', at: new Date().toISOString() }),
   }).catch(function () {});
 } catch (e) {}
@@ -2361,6 +2361,7 @@ window.__ModuleLoader__.load({
 
           const toolRow = (t, i) => {
             const cua = t.name === 'cua' || t.name === 'cua_run_code';
+            const fallbackUsed = !!(t.args && t.args.modelFallbackUsed === true);
             // P1：原始 /bot run 的工具 result 是 string，aggregate 给的是 resultPreview；
             // 两种入口都能展开看到 args 与结果，不再只显示「没有记录额外错误」。
             let rawResult = '';
@@ -2384,6 +2385,7 @@ window.__ModuleLoader__.load({
                 { style: { display: 'flex', alignItems: 'center', gap: 8, padding: '6px 8px', cursor: 'pointer', listStyle: 'none', fontSize: 11, color: LABEL_1 } },
                 h('span', { style: { color: LABEL_3, flexShrink: 0, width: 56 } }, nfmt(t.durationMs) + 'ms'),
                 h('span', { style: { fontFamily: 'ui-monospace, monospace' } }, t.name),
+                fallbackUsed ? h(Badge, { tone: 'brand' }, '备用模型接管') : null,
                 t.blocked ? h(Badge, { tone: 'warn' }, '策略/演习拦截') : null,
                 t.error ? h(Badge, { tone: 'err' }, t.error.code || '错误') : null,
                 cua ? h(Badge, { tone: 'warn' }, '外部操作 · 不可回滚') : null,
@@ -2392,6 +2394,7 @@ window.__ModuleLoader__.load({
               h(
                 'div',
                 { style: { padding: '6px 10px 8px', borderTop: `1px solid ${BORDER_L1}` } },
+                fallbackUsed ? h('div', { style: { fontSize: 11, color: LABEL_1, lineHeight: 1.7, marginBottom: 4 } }, '主模型 ' + String(t.args?.modelFallbackFrom || '') + ' 运行中 ' + String(t.args?.modelFallbackReason || 'INTERNAL') + '；同模型重试后改由备用模型 ' + String(t.args?.modelFallbackTo || '') + ' 重试一次并接管。费用按两次实际调用合并。') : null,
                 t.blocked?.reason ? h('div', { style: { fontSize: 11, color: WARN, whiteSpace: 'pre-wrap', lineHeight: 1.6 } }, t.blocked.reason) : null,
                 t.error ? h('div', { style: { fontSize: 11, color: ERR, whiteSpace: 'pre-wrap', lineHeight: 1.6 } }, (t.error.code ? t.error.code + ': ' : '') + (t.error.message ?? '')) : null,
                 cua ? h('div', { style: { fontSize: 11, color: WARN, lineHeight: 1.7, marginTop: 2 } }, '电脑操作在 Bot 工作区之外；工作区快照不能回滚它。审计只保留脱敏的方法 / 应用 / 结果码。') : null,
@@ -2474,6 +2477,7 @@ window.__ModuleLoader__.load({
                 ),
                 run.snapshotId ? h('div', { style: { fontSize: 11, color: LABEL_3, marginTop: 8 } }, '执行前快照：' + run.snapshotId) : null,
                 run.modelFallback ? h('div', { style: { fontSize: 11, color: WARN, padding: '6px 8px', borderRadius: R_SM, background: BG_L3, marginTop: 8 } }, '⚠ ' + run.modelFallback) : null,
+                stepList.some((x) => x.args && x.args.modelFallbackUsed === true) ? h('div', { style: { fontSize: 11, color: WARN, padding: '6px 8px', borderRadius: R_SM, background: BG_L3, marginTop: 8 } }, '⚠ 主模型运行中失败，已由备用模型接管一次；这是真实调用，费用按各自模型合并。') : null,
                 run.error ? h('div', { style: { fontSize: 11, color: ERR, padding: '6px 8px', borderRadius: R_SM, background: BG_L3, marginTop: 8 } }, run.error.code + ': ' + run.error.message) : null,
 
                 // A2 演习预览
@@ -2813,7 +2817,7 @@ window.__ModuleLoader__.load({
             try {
               const r = await fetch('/_dsh-bot/run', {
                 method: 'POST',
-                headers: { 'content-type': 'application/json' },
+                headers: { 'content-type': 'application/json', 'x-dsh-bot': '1' },
                 // confirm: true —— 用户已在上一步的确认浮层里显式点过（演习同样需要，
                 // 这是 /run 路由的既有安全设计：任何执行都必须带显式确认）
                 body: JSON.stringify({ botId: shown.id, dryRun, confirm: true }),
@@ -2854,7 +2858,7 @@ window.__ModuleLoader__.load({
             try {
               const r = await fetch('/_dsh-bot/bot/model', {
                 method: 'POST',
-                headers: { 'content-type': 'application/json' },
+                headers: { 'content-type': 'application/json', 'x-dsh-bot': '1' },
                 body: JSON.stringify({ botId: shown.id, provider, model }),
               });
               const j = await r.json();
@@ -4436,6 +4440,8 @@ window.__ModuleLoader__.load({
           const [custom, setCustom] = React.useState('');
           const [provider, setProvider] = React.useState('');
           const [modelName, setModelName] = React.useState('');
+          const [fallbackProvider, setFallbackProvider] = React.useState('');
+          const [fallbackModel, setFallbackModel] = React.useState('');
           const [daily, setDaily] = React.useState('5');
           const [monthly, setMonthly] = React.useState('100');
           const [onExceed, setOnExceed] = React.useState('stop');
@@ -4455,6 +4461,8 @@ window.__ModuleLoader__.load({
             setCustom(p.custom);
             setProvider(bot.model?.provider ?? '');
             setModelName(bot.model?.model ?? '');
+            setFallbackProvider(bot.modelFallback?.provider ?? '');
+            setFallbackModel(bot.modelFallback?.model ?? '');
             setDaily(String(bot.budget?.dailyCny ?? 5));
             setMonthly(String(bot.budget?.monthlyCny ?? 100));
             setOnExceed(bot.budget?.onExceed ?? 'stop');
@@ -4494,6 +4502,8 @@ window.__ModuleLoader__.load({
               budget: { dailyCny: d, monthlyCny: m, onExceed },
               // v0.3.9 刀 3：模型并入同一 POST，避免「名字改了模型没改」的半失败
               model: { provider, model: modelName },
+              // issue #9：不选则 null 清除旧备用模型；后端会校验可用性与不得等于主模型
+              modelFallback: fallbackProvider && fallbackModel ? { provider: fallbackProvider, model: fallbackModel } : null,
             });
             if (res?.error) {
               setErr(res.error);
@@ -4526,6 +4536,12 @@ window.__ModuleLoader__.load({
                   { className: NS + '-c-kv' },
                   h('span', { className: 'k' }, '模型'),
                   h('span', { className: 'v' }, (bot.model?.provider ?? '—') + ' / ' + (bot.model?.model ?? '—')),
+                ),
+                h(
+                  'div',
+                  { className: NS + '-c-kv' },
+                  h('span', { className: 'k' }, '备用模型'),
+                  h('span', { className: 'v' }, bot.modelFallback ? (bot.modelFallback.provider + ' / ' + bot.modelFallback.model + ' · 仅运行中失败时兜底一次') : '未设置（仅主模型）'),
                 ),
                 h(
                   'div',
@@ -4565,6 +4581,7 @@ window.__ModuleLoader__.load({
           }
 
           const modelsFor = providers.find((x) => x?.provider === provider)?.models ?? [];
+          const fallbackModelsFor = providers.find((x) => x?.provider === fallbackProvider)?.models ?? [];
           return h(
             CCard,
             null,
@@ -4625,6 +4642,34 @@ window.__ModuleLoader__.load({
                       ),
                     ),
                   ),
+                ),
+                h(
+                  'div',
+                  { className: NS + '-c-field wide' },
+                  h('label', null, '备用模型（可选，运行中主模型抽风时兜底一次）'),
+                  h(
+                    'div',
+                    { style: { display: 'grid', gridTemplateColumns: '1fr 1fr auto', gap: 8, alignItems: 'center' } },
+                    h('select',
+                      { className: NS + '-c-input', value: fallbackProvider, onChange: (e) => {
+                        const v = e.target.value; setFallbackProvider(v);
+                        const first = providers.find((x) => x?.provider === v)?.models?.[0];
+                        setFallbackModel(first || '');
+                      } },
+                      h('option', { value: '' }, '不设置备用模型'),
+                      // 当前已选 provider 必须有自己的 option，否则原生 select 找不到匹配值，
+                      // 会回退显示第一项「不设置备用模型」——用户选了 trae 却看不到选中状态。
+                      ...(fallbackProvider ? [h('option', { key: '__current_fallback_provider', value: fallbackProvider }, fallbackProvider)] : []),
+                      ...providers.filter((x) => x?.provider !== fallbackProvider).map((x) => h('option', { key: x.provider, value: x.provider }, x.provider)),
+                    ),
+                    h('select',
+                      { className: NS + '-c-input', value: fallbackModel, disabled: !fallbackProvider, onChange: (e) => setFallbackModel(e.target.value) },
+                      h('option', { value: fallbackModel || '' }, fallbackModel || '选择备用模型'),
+                      ...fallbackModelsFor.filter((m) => m !== fallbackModel).map((m) => h('option', { key: m, value: m }, m)),
+                    ),
+                    h(CBtn, { size: 'sm', onClick: () => { setFallbackProvider(''); setFallbackModel(''); }, disabled: !fallbackProvider && !fallbackModel }, '清除'),
+                  ),
+                  h('span', { className: NS + '-c-card-count', style: { marginTop: 4 } }, '主模型运行中 INTERNAL / 空输出且同模型重试仍失败后，才换它再试一次；费用按各自模型计。不影响运行前渠道兜底。'),
                 ),
                 h(
                   'div',
@@ -6267,66 +6312,128 @@ window.__ModuleLoader__.load({
         // ============================================================
         // v0.4.0 · D2 CUA 受控接入卡（默认关闭；仅手动；快照不回滚外部操作）
         // ============================================================
+        // ============================================================
+        // v0.4.1 实验性手动 CUA：宿主受管可见会话 + Client openSession 握手 + 停止
+        // ============================================================
         function CuaCardV04({ bot, detail, busy, onChanged }) {
-          const [cfg, setCfg] = React.useState(null);
+          const [status, setStatus] = React.useState(null);
           const [confirmOn, setConfirmOn] = React.useState(false);
+          const [confirmRun, setConfirmRun] = React.useState(false);
+          const [task, setTask] = React.useState('');
           const [err, setErr] = React.useState('');
+          const [localBusy, setLocalBusy] = React.useState(false);
           const load = React.useCallback(async () => {
-            try { const j = await cget('/config'); if (j?.ok) setCfg(j.value); } catch { /* 读不到就按未探测处理 */ }
-          }, []);
-          React.useEffect(() => { void load(); }, [load]);
-          const on = bot.capabilities?.allowComputerUse === true;
-          const visible = !!cfg?.cua?.visibleToBot;
+            try { const j = await cget('/cua/status?botId=' + encodeURIComponent(bot.id)); if (j?.ok && j.value) setStatus(j.value); } catch { /* keep previous */ }
+          }, [bot.id]);
+          React.useEffect(() => {
+            void load();
+            const timer = setInterval(() => { void load(); }, 2000);
+            return () => clearInterval(timer);
+          }, [load]);
           const allowed = Array.isArray(bot.capabilities?.allowedTools) ? bot.capabilities.allowedTools : [];
-          const exact = allowed.includes('cua');
+          const enabled = !!status?.enabled;
+          const active = status?.active || null;
+          const terminal = ['completed', 'denied', 'timed_out', 'stopped', 'failed'].includes(String(active?.stage || ''));
+          const running = !!active && !terminal;
+          const stageText = { waiting_session: '等待打开可见会话', starting: '正在准备宿主会话', waiting_approval: '正在等你在会话中授权', running: '正在操作电脑', stopping: '正在停止', completed: '已完成', denied: '已拒绝 · 未执行', timed_out: '授权超时 · 未执行', stopped: '已停止', failed: '失败' }[String(active?.stage || '')] || '';
+          const ui = (() => { try { return ctx?.get?.('uiWorkspace') ?? ctx?.uiWorkspace; } catch { return null; } })();
+          const openOnly = async (sessionId) => {
+            if (!ui?.openSession) throw new Error('当前界面不能自动打开会话，请在左侧会话列表点击新会话。');
+            await Promise.resolve(ui.openSession(sessionId));
+          };
+          const tryFocusAndStart = async (runId, sessionId) => {
+            setErr(''); setLocalBusy(true);
+            try {
+              if (!ui?.openSession) throw new Error('当前界面不能自动打开会话；请在左侧打开新会话后点「打开会话并继续」。');
+              let opened = false;
+              for (let i = 0; i < 12; i++) { try { await openOnly(sessionId); opened = true; break; } catch { await new Promise((r) => setTimeout(r, 300)); } }
+              if (!opened) throw new Error('新会话还没有出现在界面列表，请稍候点「打开会话并继续」。');
+              const j = await cpost('/cua/ready', { runId, sessionId, confirm: true });
+              if (!j?.ok) throw new Error(j?.message || '启动电脑操作失败');
+              await load();
+            } catch (e) { setErr(String(e?.message ?? e)); } finally { setLocalBusy(false); }
+          };
+          const startRun = async () => {
+            setErr(''); setLocalBusy(true);
+            try {
+              const j = await cpost('/cua/run', { botId: bot.id, confirm: true, dryRun: false, ...(task.trim() ? { task: task.trim() } : {}) });
+              if (!j?.ok) throw new Error(j?.message || '启动电脑操作失败');
+              setConfirmRun(false);
+              await tryFocusAndStart(j.value.runId, j.value.sessionId);
+            } catch (e) { setErr(String(e?.message ?? e)); } finally { setLocalBusy(false); }
+          };
+          const stopRun = async () => {
+            if (!active?.runId) return; setErr(''); setLocalBusy(true);
+            try { const j = await cpost('/cua/stop', { runId: active.runId, confirm: true }); if (!j?.ok) throw new Error(j?.message || '停止失败'); await load(); }
+            catch (e) { setErr(String(e?.message ?? e)); } finally { setLocalBusy(false); }
+          };
           const setCua = async (next) => {
             setErr('');
             const base = allowed.length ? allowed.slice() : ['read', 'glob', 'grep', 'web_fetch', 'web_search', 'http_get'];
             const tools = next ? (base.includes('cua') ? base : [...base, 'cua']) : base.filter((x) => x !== 'cua');
             const j = await cpost('/bot/update', { botId: bot.id, allowComputerUse: !!next, allowedTools: tools });
             if (!j?.ok) { setErr(j?.message || '保存失败'); return; }
-            setConfirmOn(false);
-            if (onChanged) onChanged();
+            setConfirmOn(false); if (onChanged) onChanged(); await load();
           };
-          return h(
-            CCard,
-            null,
-            h(CCardHead, {
-              title: '电脑操作 · CUA',
-              right: h(CPill, { tone: on ? 'warn' : 'muted' }, on ? '已开启（仅手动）' : '默认关闭'),
-            }),
-            h(
-              'div',
-              { className: NS + '-c-card-body' },
-              h('div', { className: NS + '-c-note warn' },
-                'rc.3 的 CUA 不是普通全局工具：原始 cua 只注册在匹配 agentPreset=「ptc」的 Agent 作用域；当前 Bot 没有宿主托管 Agent 会话时，宿主不会向它暴露 CUA。',
+          const tone = running ? 'warn' : terminal ? (active.stage === 'completed' ? 'ok' : 'muted') : status?.available ? 'ok' : (!status?.hostReady ? 'err' : 'muted');
+          const pill = running ? stageText : terminal ? stageText : status?.available ? '可用（仅手动）' : (status?.code === 'HOST_UNAVAILABLE' ? '当前不可用' : enabled ? '已开启 · 等待使用' : '默认关闭');
+          const actionBtn = (text, fn, kind, disabled) => h(CBtn, { size: 'sm', kind, disabled: disabled || localBusy || busy, onClick: fn }, text);
+          const body = [];
+          if (!status) body.push(h('div', { key: 'load', style: { fontSize: 12, color: 'var(--dsw-alias-label-tertiary)' } }, '正在检查电脑操作环境…'));
+          else {
+            body.push(h('div', { key: 'head', style: { display: 'flex', alignItems: 'flex-start', gap: 10, flexWrap: 'wrap' } },
+              h('div', { style: { flex: '1 1 320px', minWidth: 0 } },
+                h('div', { style: { fontSize: 13, fontWeight: 600, color: tone === 'err' ? 'var(--dsw-alias-state-error-primary)' : tone === 'ok' ? 'var(--dsw-alias-state-success-primary)' : 'var(--dsw-alias-label-primary)' } }, running || terminal ? stageText : status.title),
+                h('div', { style: { fontSize: 12, lineHeight: '19px', color: 'var(--dsw-alias-label-secondary)', marginTop: 3 } }, active?.note || status.detail),
               ),
-              h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginTop: 10 } },
-                h('div', { className: NS + '-c-kv' }, h('span', null, '宿主是否向 Bot 暴露'), h('b', null, visible ? '已暴露' : '未暴露（需 Gate 0 托管桥）')),
-                h('div', { className: NS + '-c-kv' }, h('span', null, 'Bot 本地授权'), h('b', null, on ? '开启' : '关闭')),
-                h('div', { className: NS + '-c-kv' }, h('span', null, '白名单精确包含 cua'), h('b', null, exact ? '是' : '否')),
-                h('div', { className: NS + '-c-kv' }, h('span', null, '回滚边界'), h('b', null, '快照不能回滚外部操作')),
-              ),
-              h('div', { style: { marginTop: 10, fontSize: 11, lineHeight: '18px', color: 'var(--dsw-alias-label-tertiary)' } },
-                'v0.4 v1 仅支持手动真实运行 + 原始 cua；不接 cua_run_code、不做定时 CUA；dry-run 永不调用；宿主授权拒绝 / 超时 / 停止后不自动重试。',
-              ),
-              err ? h('div', { style: { marginTop: 8, fontSize: 12, color: 'var(--dsw-alias-state-error-primary)' } }, err) : null,
-              on
-                ? h('div', { style: { display: 'flex', gap: 8, marginTop: 10 } },
-                    h(CBtn, { size: 'sm', kind: 'danger', disabled: busy, onClick: () => setCua(false) }, '撤销 CUA 授权'),
-                  )
-                : confirmOn
-                  ? h('div', { className: NS + '-c-note err', style: { marginTop: 10 } },
-                      h('div', null, 'CUA 会操作工作区以外的真实应用，工作区快照无法回滚。开启后仍由宿主逐次询问应用 / 系统输入授权。'),
-                      h('div', { style: { display: 'flex', gap: 8, marginTop: 8 } },
-                        h(CBtn, { size: 'sm', kind: 'primary', disabled: busy, onClick: () => setCua(true) }, '我已知晓，开启'),
-                        h(CBtn, { size: 'sm', onClick: () => setConfirmOn(false) }, '取消'),
-                      ),
-                    )
-                  : h('div', { style: { display: 'flex', gap: 8, marginTop: 10 } },
-                      h(CBtn, { size: 'sm', disabled: busy, onClick: () => setConfirmOn(true) }, '开启电脑操作…'),
-                    ),
-            ),
+              running ? actionBtn('停止', () => void stopRun(), 'danger') : null,
+            ));
+            if (running && active) {
+              body.push(h('div', { key: 'active', className: NS + '-c-note ' + (active.stage === 'waiting_approval' ? 'warn' : 'ok'), style: { marginTop: 8 } },
+                h('b', null, '本机电脑操作会话：'), ' ', active.sessionId,
+                active.stage === 'waiting_approval' ? '　授权卡应在已打开的 DSH 会话里，请在那里允许或拒绝。' : '',
+                h('div', { style: { display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' } },
+                  active.stage === 'waiting_session'
+                    ? actionBtn('打开会话并继续', () => void tryFocusAndStart(active.runId, active.sessionId), 'primary')
+                    : actionBtn('打开会话', async () => { try { await openOnly(active.sessionId); } catch (e) { setErr(String(e?.message ?? e)); } }, 'ghost'),
+                ),
+              ));
+            }
+            if (running) {
+              body.push(h('div', { key: 'limits', style: { fontSize: 11, lineHeight: '18px', color: 'var(--dsw-alias-label-tertiary)', marginTop: 8 } },
+                '仅用户在场手动运行：没有定时/后台 CUA；拒绝、超时、停止后不会自动重试。真实桌面操作不能被工作区快照回滚；长期只保存脱敏状态与 token 估算，不保存原始截图或键盘输入。',
+              ));
+            } else if (status.code === 'HOST_UNAVAILABLE') {
+              body.push(h('div', { key: 'host', className: NS + '-c-note warn', style: { marginTop: 8 } }, '缺少受管会话能力。请确认 DSH 为 0.3.0-rc.4 或更新版本并重载 dsh-bot；本插件不会退回无 Agent 调用或宽权限 standard/ptc 会话。'));
+              if (enabled) body.push(h('div', { key: 'revoke', style: { marginTop: 8 } }, actionBtn('撤销 CUA 授权', () => void setCua(false), 'ghost')));
+            } else if (!enabled) {
+              if (confirmOn) body.push(h('div', { key: 'enable-confirm', className: NS + '-c-note err', style: { marginTop: 8 } },
+                h('div', null, '电脑操作会真实操作桌面应用，工作区快照无法回滚；启用后仍只在你手动发起、且宿主会话弹出应用/系统输入授权并由你允许后才执行。'),
+                h('div', { style: { display: 'flex', gap: 8, marginTop: 8 } }, actionBtn('我已知晓，开启（仅手动）', () => void setCua(true), 'primary'), actionBtn('取消', () => setConfirmOn(false), 'ghost')),
+              ));
+              else body.push(h('div', { key: 'enable', style: { marginTop: 8 } }, actionBtn('开启电脑操作（仅手动）…', () => setConfirmOn(true), 'ghost', false)));
+            } else if (confirmRun) {
+              body.push(h('div', { key: 'run-confirm', className: NS + '-c-note err', style: { marginTop: 8 } },
+                h('div', null, '即将真实操作本机桌面，不是演习。开始后会打开一个可见 DSH 会话；应用/系统输入授权卡由你本人在该会话中处理。可随时停止；不会自动重试；不能快照回滚。'),
+                h('div', { style: { marginTop: 8, fontSize: 12, color: 'var(--dsw-alias-label-secondary)' } }, '补充这次任务（可选；留空则按当前职责与目标执行）：'),
+                h('textarea', { rows: 2, value: task, onChange: (e) => setTask(e.target.value), placeholder: '例如：打开记事本，写一句测试文字，然后停手让我检查。', style: { width: '100%', boxSizing: 'border-box', marginTop: 4, fontFamily: 'inherit', fontSize: 12, lineHeight: '18px', color: 'var(--dsw-alias-label-primary)', background: 'var(--dsw-alias-bg-layer-1)', border: '1px solid var(--dsw-alias-border-l2)', borderRadius: 8, padding: '6px 8px' } }),
+                h('div', { style: { display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' } }, actionBtn(localBusy ? '正在准备…' : '确认并打开会话', () => void startRun(), 'primary'), actionBtn('取消', () => setConfirmRun(false), 'ghost')),
+              ));
+            } else {
+              body.push(h('div', { key: 'ready', style: { display: 'flex', gap: 8, alignItems: 'center', marginTop: 8, flexWrap: 'wrap' } },
+                actionBtn('用电脑操作执行…', () => { setErr(''); setConfirmRun(true); }, 'primary'),
+                h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-label-tertiary)' } }, '仅手动真实运行 · 可见会话内授权 · 可停止'),
+              ));
+            }
+            if (terminal && active) {
+              body.push(h('div', { key: 'last', style: { fontSize: 11, lineHeight: '18px', color: 'var(--dsw-alias-label-tertiary)', marginTop: 8 } }, '上一轮已结束：', stageText, '；会话 ', active.sessionId, ' 仍可在左侧打开查看。'));
+            }
+            if (enabled && !confirmOn && !running && !confirmRun) body.push(h('div', { key: 'revoke2', style: { marginTop: 6 } }, actionBtn('撤销 CUA 授权', () => void setCua(false), 'ghost')));
+          }
+          if (err) body.push(h('div', { key: 'err', className: NS + '-c-note err', style: { marginTop: 8 } }, err));
+          return h(CCard, null,
+            h(CCardHead, { title: '电脑操作', right: h(CPill, { tone }, pill) }),
+            h('div', { className: NS + '-c-card-body' }, ...body),
           );
         }
 
@@ -6431,7 +6538,7 @@ window.__ModuleLoader__.load({
             return h(CCard, null, head,
               h('div', { className: NS + '-c-card-body', style: { paddingTop: 8 } },
                 h('div', { style: { fontSize: 12, color: 'var(--dsw-alias-label-tertiary)', lineHeight: '19px' } },
-                  '面板远程可用 · 工具副作用 · 模型价格与免费名单 · 电脑操作 CUA Gate 0',
+                  '面板远程可用 · 工具副作用 · 模型价格与免费名单 · 电脑操作（实验性）',
                 ),
                 h('div', { style: { fontSize: 11, color: 'var(--dsw-alias-label-tertiary)', marginTop: 4 } },
                   '写入本地覆盖层 ~/.dsh/bot/plugin-config.json，不改宿主的 cordis.patch.yml。' +
@@ -6535,12 +6642,12 @@ window.__ModuleLoader__.load({
               ),
               // D2
               h('div', { className: NS + '-c-adv-sec' },
-                h('div', { className: NS + '-c-adv-title' }, '电脑操作 · CUA Gate 0'),
-                h('div', { className: NS + '-c-note warn' }, '托管 Agent/Session 桥：' + (cfg?.cua?.visibleToBot ? '宿主已向 Bot 暴露 CUA 工具（仍需验证授权卡是否可达）' : '未暴露 —— 当前 agentless Bot 调用 CUA 会 ToolContextUnavailableError；Gate 0 未通过前不宣称可用。')),
+                h('div', { className: NS + '-c-adv-title' }, '电脑操作 · 实验性（仅手动）'),
+                h('div', { className: NS + '-c-note warn' }, 'v0.4.1 的手动电脑操作走 dsh-bot 注册的受限宿主会话（只含 cua_run_code）；下面仅保留旧的 getAll 可见性诊断，不代表新通道。Bot 详情里的「电脑操作」卡会实时显示当前是否可用。'),
                 h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 8, marginTop: 8 } },
-                  gateBox('Gate 0 · A', '用户可见的托管 Agent / Session 桥', cfg?.cua?.visibleToBot ? '已暴露：仍需验证授权卡在哪可答、未开会话行为与生命周期。' : '未暴露 / 未验证：不能用 getAll() 推断可用。', cfg?.cua?.visibleToBot ? 'ok' : 'warn'),
-                  gateBox('Gate 0 · B', '取消、清理与桌面互斥', '未验证 / 未实现：没有 per-run 取消贯穿到宿主 CUA，桌面互斥也未接。', 'warn'),
-                  gateBox('Gate 0 · C', '多模态结果 + 脱敏', '未验证 / 未适配：当前工具结果按纯文本处理，不存输入文本与原始截图。', 'warn'),
+                  gateBox('工具白名单', '专用预设仅暴露宿主电脑操作', 'dsh-bot 运行时注册 dsh-bot-cua-v1，只允许 cua_run_code；不授予 shell/文件/网络等其他模型工具。', 'ok'),
+                  gateBox('运行边界', '仅手动、可停止、一次一桌', '从 Bot 详情确认后启动；停止会取消宿主会话并等待空闲；跨 Bot/实例用桌面锁互斥；定时/Routine/目标轮仍禁止 CUA。', 'ok'),
+                  gateBox('结果与费用', '脱敏摘要 + token 估算', '仅保存状态、会话 ID 与 token 估算；不落盘原始截图/键盘输入；工作区快照不能回滚桌面操作。', 'ok'),
                 ),
                 h('div', { style: { fontSize: 11, lineHeight: '18px', color: 'var(--dsw-alias-label-tertiary)', marginTop: 8 } },
                   '三项通过前不开放 CUA。v0.4 v1 范围：只接原始 cua、仅手动真实运行、用户在场；不接 cua_run_code；不做定时 CUA；dry-run 永不调用；授权拒绝 / 超时 / 停止后不自动重试。',
@@ -6552,43 +6659,29 @@ window.__ModuleLoader__.load({
         }
 
         // ============================================================
-        // P1 · 诊断页的 CUA 能力 Gate 0 卡（不写入四层自检）
+        // v0.4.1 · 诊断页「电脑操作」状态（普通中文；不写入四层自检）
         // ============================================================
         function CuaGateCardV04() {
-          const [cfg, setCfg] = React.useState(null);
-          const [failed, setFailed] = React.useState(false);
-          React.useEffect(() => {
-            (async () => {
-              try { const j = await cget('/config'); if (j?.ok) setCfg(j.value); else setFailed(true); } catch { setFailed(true); }
-            })();
-          }, []);
-          const visible = !!cfg?.cua?.visibleToBot;
-          const pillTone = cfg == null ? 'muted' : visible ? 'warn' : 'muted';
-          const pillText = cfg == null ? (failed ? '读取失败 · 未探测' : '未探测') : visible ? '宿主已暴露 · 其余 Gate 未验证' : '未暴露 · Gate 0 未通过';
-          const item = (tag, title, desc, tone) => h('div', {
-            style: { border: '1px solid var(--dsw-alias-border-l1, rgba(255,255,255,.1))', borderRadius: 8, padding: '10px 12px', background: 'var(--dsw-alias-bg-layer-2, transparent)', minWidth: 0 },
-          },
-            h('div', { style: { fontSize: 10, color: 'var(--dsw-alias-label-tertiary)', marginBottom: 2 } }, tag),
-            h('div', { style: { fontSize: 12, fontWeight: 600, lineHeight: '18px', color: tone === 'warn' ? 'var(--dsw-alias-state-warn-primary)' : 'var(--dsw-alias-label-primary)' } }, title),
+          const [st, setSt] = React.useState(null);
+          const [err, setErr] = React.useState('');
+          React.useEffect(() => { let alive = true; (async () => { try { const j = await cget('/cua/status'); if (alive && j?.ok) setSt(j.value); else if (alive) setErr(j?.message || '读取失败'); } catch (e) { if (alive) setErr(String(e?.message ?? e)); } })(); return () => { alive = false; }; }, []);
+          const tone = !st ? 'muted' : st.available ? 'ok' : st.hostReady ? 'muted' : 'warn';
+          const text = !st ? (err ? '读取失败：' + err : '正在检查…') : st.hostReady ? '专用受限会话通道已就绪（实验性）' : '当前不可用';
+          const item = (title, desc, color) => h('div', { style: { border: '1px solid var(--dsw-alias-border-l1, rgba(255,255,255,.1))', borderRadius: 8, padding: '10px 12px', background: 'var(--dsw-alias-bg-layer-2, transparent)', minWidth: 0 } },
+            h('div', { style: { fontSize: 12, fontWeight: 600, lineHeight: '18px', color } }, title),
             h('div', { style: { fontSize: 11, lineHeight: '17px', color: 'var(--dsw-alias-label-secondary)', marginTop: 2 } }, desc),
           );
+          const okColor = 'var(--dsw-alias-label-primary)';
           return h(CCard, null,
-            h(CCardHead, {
-              title: 'CUA 能力 · Gate 0',
-              count: '不写入既有四层自检',
-              right: h(CPill, { tone: pillTone }, pillText),
-            }),
+            h(CCardHead, { title: '电脑操作（实验性 · 仅手动）', count: '不写入四层自检', right: h(CPill, { tone }, text) }),
             h('div', { className: NS + '-c-card-body' },
               h('div', { style: { fontSize: 12, lineHeight: '20px', color: 'var(--dsw-alias-label-secondary)', marginBottom: 8 } },
-                '当前未接入真实 CUA。原始 cua 只在匹配 agentPreset=ptc 的 Agent 作用域注册；无 Agent 的 Bot 调用会 ToolContextUnavailableError。以下三项通过前不把 CUA 写成可用：',
+                st ? (st.title + '：' + st.detail) : (err || '正在检查电脑操作通道…'),
               ),
               h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 8 } },
-                item('A', '用户可见的托管 Agent / Session 桥', visible ? '宿主当前已暴露 CUA 工具；仍需验证授权卡可达与会话生命周期。' : '未暴露 / 未验证：不能用 getAll() 推断可用。', visible ? 'ok' : 'warn'),
-                item('B', '取消、清理与桌面互斥', '未实现 / 未验证：没有 per-run signal 贯穿到宿主 CUA，也未做桌面互斥。', 'warn'),
-                item('C', '多模态结果 + 脱敏', '未适配 / 未验证：工具结果当前按纯文本处理；CUA v1 默认不存输入文本与原始截图。', 'warn'),
-              ),
-              h('div', { style: { fontSize: 11, lineHeight: '18px', color: 'var(--dsw-alias-label-tertiary)', marginTop: 8 } },
-                'v0.4 v1 只接原始 cua、仅手动真实运行、用户在场；不接 cua_run_code；不做定时 CUA；dry-run 永不调用；拒绝/超时/停止后不自动重试。',
+                item('只开放电脑操作', '运行时由 dsh-bot 注册专用受限 preset dsh-bot-cua-v1，只允许宿主 cua_run_code；不向模型提供 shell、文件、网络等工具。', okColor),
+                item('授权在你眼前', '开始前需确认；真实任务只在会话列表可见的 DSH 会话中运行，应用/系统输入授权由宿主卡片呈现，用户拒绝/超时/停止后不自动重试。', okColor),
+                item('边界要看清', '仅用户在场面部手动触发，不做定时/后台 CUA；cua_run_code 的 Node runtime 仍受 OS 沙箱而非强隔离；只保存脱敏状态与 token 估算，快照不能回滚桌面。', 'var(--dsw-alias-state-warn-primary)'),
               ),
             ),
           );

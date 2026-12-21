@@ -16,6 +16,7 @@ import {
   type StepRecord,
   type RunUsage,
   type BotIdentity,
+  type BotModelFallback,
   type ReasoningEffort,
 } from '../types.js';
 import type { BotService } from '../service.js';
@@ -84,6 +85,12 @@ export interface RunnerDeps {
     reasoningEffort: ReasoningEffort;
     fallbackUsed: boolean;
     note?: string;
+  } | null>;
+  /** issue #9：验证并解析 Bot 的可选备用模型；不可用/与主模型相同返回 null。 */
+  resolveModelFallback?: (bot: BotIdentity, fallback: BotModelFallback) => Promise<{
+    provider: string;
+    model: string;
+    reasoningEffort?: ReasoningEffort;
   } | null>;
 }
 
@@ -1023,57 +1030,75 @@ export class RoutineRunner {
     let finalText = '';
     let rounds = 0;
     let endedByLimit = false;
-    // ⭐ R1 失败自动重试（v0.3.1）：EMPTY_OUTPUT 时整体重跑一次
-    let retried = false;
+    // 同模型重试一次（INTERNAL/EMPTY_OUTPUT）；若配置了备用模型，同模型重试耗尽后再由备用模型重试一次。
+    let retriedSameModel = false;
+    let fallbackAttempted = false;
     let retrySignal = false;
+    let activeFallback: { provider: string; model: string; reasoningEffort?: ReasoningEffort } | null = null;
+    let fallbackUsedRecord: any = null;
+    let preRunModelFallbackNote: string | undefined;
+    const adapterNotes: string[] = [];
 
     try {
       // attempt 循环：正常只跑一轮；EMPTY_OUTPUT 时重试信号置位后重跑一次。
       // for(;;) + break 的写法避免 while(retried) 的布尔纠缠。
       for (let attempt = 0; ; attempt++) {
       // 运行时模型兜底：绑定的 provider 在当前环境不可用时切换到可运行项
-      let effectiveModel = {
-        provider: bot.model.provider,
-        model: bot.model.model,
-        reasoningEffort: bot.model.reasoningEffort,
-      };
-      if (this.deps.resolveRunnableModel) {
+      let effectiveModel = activeFallback
+        ? {
+            provider: activeFallback.provider,
+            model: activeFallback.model,
+            reasoningEffort: activeFallback.reasoningEffort ?? bot.model.reasoningEffort,
+          }
+        : {
+            provider: bot.model.provider,
+            model: bot.model.model,
+            reasoningEffort: bot.model.reasoningEffort,
+          };
+      if (!activeFallback && this.deps.resolveRunnableModel) {
         try {
           const resolved = await this.deps.resolveRunnableModel(bot);
           // null = 一个可用 provider 都没有：保持原绑定，让原有失败路径报错
           if (!resolved) throw new Error('no runnable model');
-          effectiveModel = {
-            provider: resolved.provider,
-            model: resolved.model,
-            reasoningEffort: resolved.reasoningEffort,
-          };
+          effectiveModel = { provider: resolved.provider, model: resolved.model, reasoningEffort: resolved.reasoningEffort };
           if (resolved.fallbackUsed) {
-            stepRecord.args = {
-              modelFallback: `Bot 绑定的 ${bot.model.provider}/${bot.model.model} 当前不可运行，已兜底为 ${resolved.provider}/${resolved.model}。${resolved.note ?? ''}`,
-            };
+            // 运行前渠道兜底（旧行为）；与运行中 modelFallbackUsed 区分，最终写入 args 时不要被覆盖。
+            preRunModelFallbackNote = `Bot 绑定的 ${bot.model.provider}/${bot.model.model} 当前不可运行，已兜底为 ${resolved.provider}/${resolved.model}。${resolved.note ?? ''}`;
           }
         } catch {
           /* 探测失败不阻断，按原绑定执行 */
         }
       }
       for (rounds = 0; rounds <= MAX_TOOL_ROUNDS; rounds++) {
-        const out = await this.deps.llm({
-          provider: effectiveModel.provider,
-          model: effectiveModel.model,
-          reasoningEffort: effectiveModel.reasoningEffort,
-          system,
-          prompt: task,
-          messages: convo,
-          tools: wireTools.length ? wireTools : undefined,
-          signal,
-        });
+        let out: LlmCallOutput;
+        try {
+          out = await this.deps.llm({
+            provider: effectiveModel.provider,
+            model: effectiveModel.model,
+            reasoningEffort: effectiveModel.reasoningEffort,
+            system,
+            prompt: task,
+            messages: convo,
+            tools: wireTools.length ? wireTools : undefined,
+            signal,
+          });
+        } catch (e: any) {
+          const code = e?.code;
+          // issue #9：运行中模型抽风（INTERNAL/EMPTY_OUTPUT）可进入同模型重试→备用模型一次；
+          // 其他错误（权限/预算/取消/适配器未知）保持原样由外层失败。
+          if (code === 'INTERNAL' || code === 'EMPTY_OUTPUT') {
+            record.status = 'failed';
+            record.error = { code, message: String(e?.message ?? e) };
+            finalText = '';
+            break;
+          }
+          throw e;
+        }
         record.usage = addUsage(record.usage, out.usage);
 
         // issue #1：模型不支持 reasoningEffort 时会自动降级重试，把这件事显式记下来，
         // 否则用户只看到"能跑了"，不知道 Bot 的推理设置实际没生效。
-        if (out.notes?.length) {
-          stepRecord.args = { ...((stepRecord.args as any) ?? {}), notes: out.notes };
-        }
+        if (out.notes?.length) adapterNotes.push(...out.notes);
         if (out.notes?.some((n) => n.includes('回退文本工具协议'))) {
           // 适配器不认原生 tools：本 run 后续轮次不再下发，避免每轮重复降级
           wireTools = [];
@@ -1273,31 +1298,55 @@ export class RoutineRunner {
         };
       }
 
-      // ⭐ R1 失败自动重试（v0.3.1）：EMPTY_OUTPUT / 流中断类失败自动重试一次。
-      //    为什么只重试一次：每次重试成本翻倍，一次已能把瞬时性故障
-      //    （流中断、偶发空完成）的大多数兜回来；连续失败说明是系统性问题。
-      //    为什么包在 try 里重跑整段循环：失败可能发生在任何一轮，重跑
-      //    等价于「重新开始这次任务」，语义最干净。
-      if (
-        record.status === 'failed' &&
-        record.error?.code === 'EMPTY_OUTPUT' &&
-        !retried &&
-        !flags.dryRun
-      ) {
-        // ⭐ R1 重试：标记后抛出内部信号，由外层 attempt 循环重新执行整段。
-        //    （continue 在这里只会回到 for-rounds 循环，语义不对。）
-        retried = true;
-        record.steps.push({
-          index: record.steps.length,
-          kind: 'llm',
-          name: 'retry',
-          durationMs: 0,
-          result: { output: '' },
-          args: { note: '检测到空输出，自动重试一次（v0.3.1 R1）' },
-        } as StepRecord);
-        record.error = undefined;
-        record.status = 'success';
-        retrySignal = true;
+      // 可重试故障：INTERNAL（模型桥异常，例如渠道活着但返回 {}）或 EMPTY_OUTPUT。
+      // 顺序（issue #9）：先同一模型重试一次；仍失败且配置了可用备用模型，再由备用模型重试一次。
+      const retryableFailure = record.status === 'failed' &&
+        (record.error?.code === 'INTERNAL' || record.error?.code === 'EMPTY_OUTPUT') &&
+        !flags.dryRun && !signal?.aborted;
+      if (retryableFailure) {
+        if (!retriedSameModel) {
+          retriedSameModel = true;
+          record.steps.push({
+            index: record.steps.length, kind: 'llm', name: 'retry', durationMs: 0, result: { output: '' },
+            args: { note: `检测到 ${record.error?.code}，同一模型重试一次（R1 / issue #9）` },
+          } as StepRecord);
+          record.error = undefined;
+          record.status = 'success';
+          retrySignal = true;
+        } else if (!fallbackAttempted && bot.modelFallback) {
+          fallbackAttempted = true;
+          let resolvedFallback: { provider: string; model: string; reasoningEffort?: ReasoningEffort } | null = null;
+          try {
+            resolvedFallback = this.deps.resolveModelFallback ? await this.deps.resolveModelFallback(bot, bot.modelFallback) : null;
+          } catch { resolvedFallback = null; }
+          if (resolvedFallback && resolvedFallback.provider === effectiveModel.provider && resolvedFallback.model === effectiveModel.model) {
+            resolvedFallback = null;
+            adapterNotes.push(`备用模型 ${bot.modelFallback.provider}/${bot.modelFallback.model} 与当前实际主模型相同，已跳过运行中兜底`);
+          }
+          if (resolvedFallback) {
+            activeFallback = {
+              provider: resolvedFallback.provider,
+              model: resolvedFallback.model,
+              reasoningEffort: resolvedFallback.reasoningEffort ?? bot.model.reasoningEffort,
+            };
+            fallbackUsedRecord = {
+              modelFallbackUsed: true,
+              modelFallbackFrom: `${effectiveModel.provider}/${effectiveModel.model}`,
+              modelFallbackTo: `${resolvedFallback.provider}/${resolvedFallback.model}`,
+              modelFallbackReason: record.error?.code ?? 'INTERNAL',
+              modelFallbackNote: `主模型运行中 ${record.error?.code ?? 'INTERNAL'}，同模型重试后已由备用模型重试一次（issue #9）`,
+            };
+            record.steps.push({
+              index: record.steps.length, kind: 'llm', name: 'fallback', durationMs: 0, result: { output: '' },
+              args: { note: `主模型 ${fallbackUsedRecord.modelFallbackFrom} ${fallbackUsedRecord.modelFallbackReason}，切换备用模型 ${fallbackUsedRecord.modelFallbackTo} 重试一次（issue #9）` },
+            } as StepRecord);
+            record.error = undefined;
+            record.status = 'success';
+            retrySignal = true;
+          } else {
+            adapterNotes.push(`备用模型 ${bot.modelFallback.provider}/${bot.modelFallback.model} 不可用或与主模型相同，已跳过运行中兜底`);
+          }
+        }
       }
 
       stepRecord.result = { output: finalText };
@@ -1305,10 +1354,12 @@ export class RoutineRunner {
         prompt: task,
         toolRounds: rounds,
         toolSchemas: toolSchemas.length,
+        ...(preRunModelFallbackNote ? { modelFallback: preRunModelFallbackNote } : {}),
+        ...(adapterNotes.length ? { notes: adapterNotes } : {}),
+        ...(fallbackUsedRecord ?? {}),
       };
-      if (record.error) stepRecord.error = record.error;
+      if (record.error) stepRecord.error = record.error; else delete stepRecord.error;
 
-      // ⭐ R1：重试信号置位 → 重置状态后重跑 attempt 循环（整体重来一次）
       if (retrySignal) {
         retrySignal = false;
         record.status = 'success';

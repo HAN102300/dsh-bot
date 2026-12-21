@@ -168,7 +168,7 @@ console.log('④ P1 运行详情：工具展开含参数与结果预览，演习
     usage: { inputTokens: 12, outputTokens: 8, cacheHitTokens: 0, cacheMissTokens: 12, reasoningTokens: 0, costCny: 0.001, costKind: 'exact' },
     snapshotId: 'snap_before', goalAssessment: { achieved: false, needsHuman: false, note: '演习未改动目标', nextStep: '确认后再真跑' },
     steps: [
-      { index: 0, kind: 'llm', name: 'task', durationMs: 10, result: { output: '将会写一份示例文件' } },
+      { index: 0, kind: 'llm', name: 'task', durationMs: 10, args: { modelFallbackUsed: true, modelFallbackFrom: 'deepseek/deepseek-flash', modelFallbackTo: 'deepseek/deepseek-v4-pro', modelFallbackReason: 'INTERNAL' }, result: { output: '将会写一份示例文件' } },
       { index: 1, kind: 'tool', name: 'write', durationMs: 12, blocked: { reason: 'dry-run 拦截写文件' }, args: { path: 'notes/example.txt', content: 'hello world' }, resultPreview: '(未执行，无真实输出)', resultLength: 12 },
     ],
     dryRunPreviews: [{ tool: 'write', effect: 'local', target: 'notes/example.txt', diff: '+ hello world' }],
@@ -182,6 +182,7 @@ console.log('④ P1 运行详情：工具展开含参数与结果预览，演习
   check(text.includes('notes/example.txt') && text.includes('+ hello world'), '显示 diff 与目标文件');
   check(text.includes('调用参数') && text.includes('hello world'), '工具步骤展开含调用参数');
   check(text.includes('结果预览') && text.includes('未执行，无真实输出'), '工具步骤展开含结果预览');
+  check(text.includes('备用模型接管') && text.includes('已由备用模型接管一次'), 'issue #9：运行详情显示备用模型接管标记');
 }
 
 console.log('⑤ 导入配方：先打开融合三步窗，不再直接弹 file picker');

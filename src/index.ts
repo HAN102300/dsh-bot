@@ -30,6 +30,7 @@ import { buildDoctorReport } from './doctor.js';
 import { registerDoctorTool } from './tools/doctor.js';
 import { configureToolSideEffects, type BotPluginConfig, type ReasoningEffort, type SideEffect } from './types.js';
 import { mergeOverrides, readOverrides, type RuntimeOverrides } from './config-store.js';
+import { CuaCoordinator } from './cua/coordinator.js';
 
 export const name = 'dsh-bot';
 
@@ -599,6 +600,9 @@ function applyInner(ctx: Context, rawConfig?: Partial<BotPluginConfig>): void {
     configureToolSideEffects(runtimeCfg.toolSideEffects);
   } catch { /* 覆盖层坏了不影响默认配置 */ }
 
+  // v0.4.1 实验性手动 CUA 协调器（用户 2026-12-21 授权）；host 服务缺失时只报告不可用，不影响插件加载。
+  const cuaCoordinator = new CuaCoordinator({ ctx, service, newId, nowIso: () => new Date().toISOString(), getCostCtx: () => ({ pricing: runtimeCfg.pricing, freeModels: runtimeCfg.freeModels }) });
+
   let llmImpl: LlmInvoker = llmFallback;
 
   try {
@@ -733,6 +737,22 @@ function applyInner(ctx: Context, rawConfig?: Partial<BotPluginConfig>): void {
     return null;
   };
 
+  /** issue #9：备用模型仅在运行时确认 provider/model 可用才使用；同当前实际主模型由 runner 再检查。 */
+  const resolveModelFallbackFor = async (bot: any, fb: any) => {
+    try {
+      const provider = String(fb?.provider ?? '').trim();
+      const model = String(fb?.model ?? '').trim();
+      if (!provider || !model) return null;
+      if (provider === bot?.model?.provider && model === bot?.model?.model) return null;
+      const known: Array<{ provider: string; models?: string[] }> = await listAvailableModels(ctx);
+      if (!known.length) return null;
+      const hit = known.find((x) => x.provider === provider);
+      if (!hit) return null;
+      if (hit.models && hit.models.length > 0 && !hit.models.includes(model)) return null;
+      return { provider, model, reasoningEffort: fb?.reasoningEffort ?? bot?.model?.reasoningEffort };
+    } catch { return null; }
+  };
+
   const runner = new RoutineRunner({
     service,
     llm: llmDispatch,
@@ -746,6 +766,7 @@ function applyInner(ctx: Context, rawConfig?: Partial<BotPluginConfig>): void {
     // ⚠️ 必须与 HTTP 路由共用同一份实现（issue #3）：两边各写一套时，
     //    「执行前检查」和「真正执行」会得出不同结论。
     resolveRunnableModel: (bot) => resolveRunnableModelFor(bot),
+    resolveModelFallback: (bot, fb) => resolveModelFallbackFor(bot, fb),
   });
 
   const llmInvoker = llmDispatch;
@@ -973,6 +994,7 @@ function applyInner(ctx: Context, rawConfig?: Partial<BotPluginConfig>): void {
         return settingsStore.setGlobal(patch);
       },
       doctor: doctorReport,
+      cua: cuaCoordinator,
       // ⭐ issue #3：把运行时模型兜底暴露给 HTTP 路由，让「执行前检查」
       //    能自动切换到真实可用的模型，而不是直接 400 拦住用户。
       //    与 Bot 执行路径共用同一份逻辑（见上方 resolveRunnableModel）。

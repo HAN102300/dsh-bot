@@ -6,7 +6,7 @@ function report(status, detail) {
   try {
     fetch('/_dsh-bot/client-status', {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', 'x-dsh-bot': '1' },
       body: JSON.stringify({ status, detail: detail ?? null, version: BOT_BUILD, at: new Date().toISOString() }),
     }).catch(() => {});
   } catch {

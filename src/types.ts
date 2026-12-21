@@ -51,6 +51,13 @@ export interface BotCapabilities {
   allowComputerUse?: boolean;
 }
 
+/** 可选备用模型：主模型在运行中 INTERNAL/EMPTY_OUTPUT 重试耗尽后使用一次（issue #9） */
+export interface BotModelFallback {
+  provider: string;
+  model: string;
+  reasoningEffort?: ReasoningEffort;
+}
+
 /** Bot 身份定义 */
 export interface BotIdentity {
   /** 稳定 ID，如 'bot_7f3a2c' */
@@ -65,6 +72,8 @@ export interface BotIdentity {
   createdAt: string;
   /** 模型绑定 */
   model: BotModel;
+  /** 可选备用模型（运行中主模型失败后兜底一次；旧数据可缺省） */
+  modelFallback?: BotModelFallback;
   /** 预算 */
   budget: BotBudget;
   /** 工作区绝对路径 */
@@ -381,6 +390,14 @@ export interface RunRecord {
   snapshotIdAfter?: string;
   /** A2：演习中被拦截工具的可读预览 */
   dryRunPreviews?: DryRunPreview[];
+  /** v0.4.1 实验性手动 CUA：只存脱敏摘要，不存原始截图/键盘文本。 */
+  cua?: {
+    sessionId: string;
+    status: 'completed' | 'denied' | 'timed_out' | 'stopped' | 'failed';
+    pendingInput?: string[];
+    redacted: true;
+    note?: string;
+  };
 }
 
 // ============================================================

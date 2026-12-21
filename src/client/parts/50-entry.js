@@ -9,7 +9,7 @@
 try {
   fetch('/_dsh-bot/client-status', {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', 'x-dsh-bot': '1' },
     body: JSON.stringify({ status: 'sentinel', detail: 'bundle file evaluated', at: new Date().toISOString() }),
   }).catch(function () {});
 } catch (e) {}
