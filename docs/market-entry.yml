@@ -2,8 +2,7 @@ url: https://github.com/HAN102300/dsh-bot
 name: HAN102300/dsh-bot
 category: workflow
 description:
-  en: 'Always-on AI teammate with a full management console: hand it a recurring task in one sentence; 4-tab UI (bots / runs / settings / doctor), dry-run rehearsal by default, snapshot & rollback, CNY budget circuit-breaker, per-run cost transparency.'
-  zh: '常驻 AI 队友 + 全新管理界面：一句自然语言交给它长期值守；四页签控制台（Bot / 运行记录 / 设置 / 诊断）、默认演习、执行前后双快照、一键整单回滚、人民币预算熔断、逐轮费用透明。'
+  en: 'Local-first always-on AI teammate for DeepSeek Harness: goals, cron, memory, dry-run rehearsal, workspace snapshots & rollback, CNY budgets and transparent per-run costs. v0.4.1 adds experimental user-present manual computer use, optional runtime model fallback, and client CSRF fixes. Computer use is not unattended; snapshots cannot roll it back.'
+  zh: '本地优先的常驻 AI 队友：目标/节奏、记忆、默认演习、工作区快照回滚、人民币预算与逐轮费用透明；v0.4.1 新增实验性「用户在场、手动发起」的电脑操作、可选运行中模型兜底与客户端 CSRF 修复。不做无人值守电脑操作，工作区快照不能回滚桌面。'
 icon: https://raw.githubusercontent.com/HAN102300/dsh-bot/main/assets/icon-180.png
 tarball: https://github.com/HAN102300/dsh-bot/releases/latest/download/dsh-bot.tgz
-

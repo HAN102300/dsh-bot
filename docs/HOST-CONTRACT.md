@@ -1,14 +1,23 @@
 # HOST-CONTRACT — 宿主契约与真机教训
 
-> 从 `ROADMAP-v0.3.md` §七 拆出：这份是**宿主怎么工作**的知识，不是计划。
+> 这份是**宿主怎么工作**的知识，不是计划；旧路线图已清理，当前路线见 [ROADMAP.md](./ROADMAP.md)。
 > 与 [LESSONS.md](./LESSONS.md) 的分工：LESSONS 是「我们该守的工程原则」，本文件是「宿主实际长什么样」。
 >
-> 适用宿主：`@deepseek-ai/dsh-desktop-runtime` **0.2.1-rc.x / 0.2.2-rc.x（rc.1 / rc.2 / rc.5）与 0.3.0-rc.1 / rc.2 / rc.3**。
+> 适用宿主记录：`@deepseek-ai/dsh-desktop-runtime` **0.2.1-rc.x / 0.2.2-rc.x 与 0.3.0-rc.1 / rc.2 / rc.3** 已有审计；**0.3.0-rc.4** 的 CUA 真机结论见「v0.4.1 CUA 真机结论（2026-12-21）」，安装面观察见 2026-12-20 记录。
 > **rc.5 审计结论（2026-11-19）**：无破坏性变更——`defineTool` 实现逐字一致、`inject` 契约（tools/webServer/llm）与四个客户端插槽（sidebar.panellist / main.keyed / conversation.input.dock / settings.section）语义不变、`__ModuleLoader__.load` 加载形态不变、WebRoute 形状不变（`{kind:'exact'|'prefix', path, handler}`）。hostProtocolVersion 仍为 4。
 > **0.3.0-rc.1 审计结论（2026-12-13）**：见下方「0.3.0-rc.1 审计」一节。核心两条：`engines.dsh` 必须放宽到接受 0.3 预发布；`ctx.tools.schemas()` 已移除，改用 `getAll()`。
 > **0.3.0-rc.3 审计结论（2026-12-17）**：见下方「0.3.0-rc.3 审计」与「工具权限策略边界」。dsh-bot 0.3.15 在 rc.3 上加载、注册和自检正常；无阻断性接口变更。两项使用面变化：Chat 只保留网页工具；CUA 默认开启。另有一处**必须同版修复的策略边界**：Routine 的显式 `tool` 步骤没有经过 `allowedTools` / `toolPolicyDenyReason`。
 > **rc.5 新增可用能力**：`ctx.layout.selectPanel(panelId)`（SERVICE_API 正式契约；需在 `inject` 声明 `'layout'`）——dock 快捷条的「管理中心」按钮用它直达主面板，旧宿主缺失时 try/catch 降级。
 > **每个宿主版本升级后，按 RELEASES.md 的 A1 回归一次。**
+
+## 0.3.0-rc.4 安装面观察（2026-12-20，只读）
+
+- 工作面安装包 `@deepseek-ai/dsh/package.json` version = **0.3.0-rc.4**；运行元数据 .plugin-loaded 显示插件 v0.4.0 / 25 工具 / llmReady=true（这是加载状态，不等于完整业务回归）。本轮文档/调研未升级或替换宿主。
+- 安装目录 @deepseek-ai/ 下存在与后续 CUA 相关的公开包：**dsh-cua、dsh-cua-windows、dsh-computer-use、dsh-user-questions、dsh-subagent、dsh-tool-subagent、dsh-api-session-controller、dsh-agent** 等。
+- 读取安装包 README 的事实（未修改宿主）：
+  - **dsh-cua**：标准/创造/极简等普通 Agent preset 默认得到的是 **cua_run_code**（自动给 cua 对象）；原始 cua 取决于 preset；agentPreset:false 才全局注册原始 cua。应用访问/系统输入授权由宿主 User Questions 固定卡管理；带 UI 配置支持倒计时（approvalTimeoutMs 默认 30000ms），拒绝/超时/取消不重试不重放输入；会话许可按对话+应用身份持久化。委派子 Agent 沿用根会话许可，根未批准某应用时会 APP_APPROVAL_UNAVAILABLE 并需根会话请求。截图需附件服务/模型支持图像，否则 MODEL_DOES_NOT_SUPPORT_IMAGES。
+  - **dsh-computer-use**：只注册提供方选择，不协调并发 Session；共享桌面需要调用方协调。即 dsh-bot 想真做 CUA，必须自己实现跨 Bot/跨实例桌面锁与停止/释放。
+- 对 dsh-bot 的含义：v0.4.0 的根 getAll 可见性探测与「仅 raw cua、忽略 cua_run_code」口径在 rc.4 可能直接把真实可用通道排除。v0.4.1 先 Host Spike 选择宿主公开的可见受管会话方案，再改用户文案/状态/停止/脱敏；详见 [PLAN-v0.4.1.md](./PLAN-v0.4.1.md) §4。rc.3 审计以下内容保留为历史事实，不覆盖 rc.4 新差异。
 
 ## 0.3.0-rc.1 审计（2026-12-13）
 
@@ -17,6 +26,34 @@
 - **不变**：`defineTool` 仍导出；`ToolDefinition.output.{schema,render}`、`execute(args, exec)`、`ctx.tools.execute({ calls, signal })` 与 `ToolBatchResult{ results:[{callId,result}] }` 形状不变；`ctx.llm.stream` 的 `GenerateOptions` / `StreamChunk` 不变；`ctx.webServer.register({kind,path,handler})` 未变；四个客户端插槽名与 `__ModuleLoader__.load({id,factory})` 未变。
 - **客户端**：0.3 跑 React 19。dsh-bot 客户端只用 hooks / `createElement` / `createPortal`，无已移除 API；仍需真机确认面板无 React 警告。
 - **待观察**：0.3 的 `WebRoute.auth` 默认「必须已认证」，dsh-bot 路由未显式声明 auth；若面板 API 出现 401/403 再补声明。
+
+## v0.4.1 CUA 真机结论（2026-12-21）
+
+**实测环境**：DSH `0.3.0-rc.4` 桌面端（Windows）+ dsh-bot `0.4.1`（实验性手动 CUA）。
+
+### 走的链路
+
+- 插件通过公开 `ctx.agentPresets.register()` 注册专用 preset `dsh-bot-cua-v1`，其中 native root 只 `allow: ['cua_run_code']`；
+- `ctx.sessionController.create({ cwd, agentPreset: 'dsh-bot-cua-v1' })` 创建**会话列表可见**的普通 root Session；
+- Client 打开该会话并回报 ready 后，Host 才 `prompt`；应用 / 系统输入授权卡由宿主会话里的 userQuestions 呈现；
+- 运行结果用 `sessionController.wait()` 观察；停止走 `sessionController.cancel` + `agents.get(sessionId).cancel({ keepInbox: false })`。
+
+### 真机结果
+
+- 2026-12-21 14:06，用户在宿主的应用授权卡点「允许」后，Bot 通过 CUA 读取 Windows 设置窗口标题与界面摘要并正常结束；
+- RunRecord `run_43589372`：`status=success`、`cua.status=completed`、`redacted=true`，费用估算 exact ≈ ¥0.04221792；
+- DSH 的 `cua_permissions_*.json` 在同一次运行中更新，证明 fresh 应用授权真实落盘；桌面锁已释放。
+
+### 之前「点允许后 DSH 卡死」的真正根因
+
+不是宿主 `getApp` / 权限库 bug，也不是 UWP/Notepad 特例。dsh-bot 的协调器在 `sessionController.wait()` 返回 `input-required` 时立即 `continue`，形成每秒成千上万次的重试，饿死宿主事件循环，导致授权点击、权限落盘和 native 调用都无法推进。修复：`input-required` 后 750ms 可中止退避；新增回归测试（220ms 内 `wait()` 调用不超过 2 次）。
+
+### 边界（未验证项）
+
+- 真机只完成一次**只读**操作；键鼠写入、真实拒绝、授权超时、停止后 held inputs 释放尚未全部真机复测（自动化状态机测试覆盖允许 / 停止 / 未完成 / 超时 / 未开启路径）；
+- `cua_run_code` 的 Node runtime 受 OS 沙箱约束，不是独立强安全沙箱；工具白名单只限制模型可见工具；
+- 仅用户在场手动；不做定时 / 无人值守 / 多 Bot 并行；工作区快照不能回滚桌面操作；
+- 宿主更旧版本应显示不可用，不退回 agentless 调用或伪造授权。
 
 ## 0.3.0-rc.3 审计（2026-12-17）
 
@@ -184,13 +221,13 @@ padding: calc(28px + var(--dsh-frame-top-clearance, 0px)) clamp(16px, 2vw, 24px)
 - CUA 操作发生在 dsh-bot 工作区之外，**工作区快照不能回滚它**；UI / 运行记录必须明确这一点。
 - dsh-bot 当前把工具结果统一转成文本再回喂（`dispatchToolUse` 的 `JSON.stringify` 与 `role:'tool'` 的纯 text 块，`src/routine/runner.ts:1094-1105`、`1397-1406`）。CUA 截图是宿主图片 / 附件块，D2 必须先验证并适配多模态回传；不能把 base64 当普通文本塞给模型或落盘。**审计默认只记 `cua` 方法 / 应用 / 耗时 / 结果码；输入 / 粘贴文本可能含密钥，不进入普通运行记录。**
 
-验收与施工顺序见 [PLAN-v0.4.0.md](./PLAN-v0.4.0.md) 的 D1 / D2。
+D1/D2 的原始施工计划随 v0.4.0 发布已从 worktree 清理（历史见 git）；后续改造与验收见 [PLAN-v0.4.1.md](./PLAN-v0.4.1.md)。
 
 ### 实现状态（2026-12-17，v0.4.0）
 
 - **D1 已实现**：`execStep()` 的 tool 分支先查工具存在性，再过 `toolPolicyDenyReason()`（再 dry-run），真实执行拒绝返回 `TOOL_NOT_ALLOWED` 并加入 `NON_RETRYABLE`；`types.ts:48` 注释已改正。测试覆盖「未授权 → 宿主 0 调用」「CUA 默认拒绝」「定时 CUA 拒绝」「重试不重复尝试」。
-- **D2 只实现了策略与 UI**：`allowComputerUse` 默认 false；必须 `allowedTools` 精确含 `cua`；CUA 固定 external；仅手动真实运行（`cuaTriggerDeny`）；导入配方剥离 CUA；面板有 CUA 卡、Gate 0 状态、设置页 CUA 段与确认。**Gate 0 宿主托管 Agent/Session 桥尚未验证，因此宿主不会向当前 agentless Bot 暴露 CUA；UI 显示「未暴露」，未宣称可用。**
-- 真机加载仍需重启 DSH 才能加载 0.4.0 产物；本轮在 rc.3 上验证的是 0.3.15 的加载/工具/四层自检。
+- **D2 只实现了策略与 UI（v0.4.0，2026-12-19 已发布）**：`allowComputerUse` 默认 false；必须 `allowedTools` 精确含 `cua`；CUA 固定 external；仅手动真实运行（`cuaTriggerDeny`）；导入配方剥离 CUA；面板有 CUA 状态卡与设置段。**宿主受管会话/审批链路未接通，用户实际不能使用电脑操作；UI 的 Gate 0 A/B/C 被用户反馈看不懂。这是 v0.4.1 的 P0，不可把 v0.4.0 记成 CUA 可用。**
+- **2026-12-20 更新**：安装面已升至 rc.4（见顶部观察）；v0.4.1 按公开 API 的可见受管会话实现，已完成一次真机只读成功并去掉用户面 Gate 0 术语。**CUA 仍是实验性手动能力**，写操作/拒绝/超时/停止真机矩阵未全部复测，不能宣称完整可用。
 
 ## 原生工具调用的消息契约（issue #8，2026-12-09）
 
