@@ -4,6 +4,7 @@
 
 把「每过 4 小时查一下服务」「每天早上汇总 Git 提交」这类重复工作，交给一个**有记忆、有预算、可回滚**的 AI 队友。它按节奏自动执行，每次动作前先演习；你点头后才真正落地，出了问题可以一键回到执行前。
 
+[![CI](https://github.com/HAN102300/dsh-bot/actions/workflows/ci.yml/badge.svg)](https://github.com/HAN102300/dsh-bot/actions/workflows/ci.yml)
 [![npm version](https://img.shields.io/npm/v/@zifeng1023/dsh-bot.svg)](https://www.npmjs.com/package/@zifeng1023/dsh-bot)
 [![license](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
 [![DSH](https://img.shields.io/badge/DSH-%E2%89%A5%200.2.0-6f42c1)](https://deepseek-harness.github.io/)

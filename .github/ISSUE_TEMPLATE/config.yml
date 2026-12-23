@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 使用问题 / Q&A
+    url: https://github.com/HAN102300/dsh-bot/discussions
+    about: 安装、配置、使用问题请先到 Discussions
+  - name: 安全漏洞
+    url: https://github.com/HAN102300/dsh-bot/security/advisories/new
+    about: 请私密报告，不要公开贴出利用细节
+  - name: 更新说明
+    url: https://github.com/HAN102300/dsh-bot/releases
+    about: 查看每个版本的变化与下载

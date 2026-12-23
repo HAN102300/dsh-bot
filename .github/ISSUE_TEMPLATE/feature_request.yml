@@ -1,0 +1,42 @@
+name: Feature request
+description: 提出一个功能建议或改进
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: 请先描述真实使用场景；dsh-bot 优先做「可预期、可回滚、可维护」的能力，而不是堆功能。
+  - type: textarea
+    id: problem
+    attributes:
+      label: 你遇到什么问题 / 想完成什么
+      description: 尽量给真实场景，而不是只给抽象功能名
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: 你希望怎么解决
+      description: 如果有 API / 交互草案，欢迎附上
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: 考虑过的替代方案
+    validations:
+      required: false
+  - type: dropdown
+    id: area
+    attributes:
+      label: 影响范围
+      options:
+        - UI / 交互
+        - 调度 / 目标
+        - 记忆 / 快照
+        - 电脑操作（CUA）
+        - 模型 / 渠道
+        - 文档 / 安装
+        - 其他
+    validations:
+      required: true
