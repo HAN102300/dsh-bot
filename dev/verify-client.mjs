@@ -602,7 +602,7 @@ console.log('✅ slot 组件是有效 React 组件');
     console.log('❌ 官方设置页 Bot 分区没有复用 ConsoleSettings');
     process.exit(1);
   }
-  if (!src.includes("className: NS + '-c-vars'") || !src.includes('.${NS}-c,\n.${NS}-c-vars {')) {
+  if (!src.includes("className: NS + '-c-vars'") || !/\$\{NS\}-c-vars[,\s{]/.test(src)) {
     console.log('❌ CSS 变量没有作用到官方设置页容器（开关/卡片会失去配色）');
     process.exit(1);
   }
