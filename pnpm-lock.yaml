@@ -1130,7 +1130,7 @@ snapshots:
     dependencies:
       '@deepseek-ai/cordis': 4.0.5
       '@deepseek-ai/dsh-brand': file:vendor/dsh-brand(@deepseek-ai/cordis@4.0.5)
-      zod: 4.6.7
+      zod: 4.4.3
 
   '@deepseek-ai/dsh-user-approval@file:vendor/dsh-user-approval(18d1b99d97693ecae3485a74bc45278a)':
     dependencies:
