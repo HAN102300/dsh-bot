@@ -1,7 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs'; import { resolve } from 'node:path';
-const css = readFileSync(resolve('src/client/parts/30-style.js'), 'utf8');
-const modal = readFileSync(resolve('src/client/parts/70-runmodal.js'), 'utf8');
+// CI 的 Windows runner 以 core.autocrlf=true 检出（LF → CRLF），这里统一成 LF，避免多行选择器断言依赖工作区行尾。
+const read = (p: string) => readFileSync(resolve(p), 'utf8').replace(/\r\n?/g, '\n');
+const css = read('src/client/parts/30-style.js');
+const modal = read('src/client/parts/70-runmodal.js');
 const MARK = 'v0.4.2 · 浮层主题色岛';
 function rule(start: string, end: string) { const a = css.indexOf(start); const b = css.indexOf(end, a + start.length); if (a < 0 || b < 0) throw new Error('rule missing ' + start.slice(0, 40)); return css.slice(a, b); }
 function palette(block: string) { const out: Record<string,string> = {}; for (const m of block.matchAll(/--([a-z0-9-]+):\s*([^;]+);/gi)) out[m[1].replace(/^dsw-alias-/, '')] = m[2].trim(); return out; }
@@ -69,7 +71,7 @@ describe('v0.4.2 Glass / Wallpaper Engine 运行记录可读性', () => {
   expect(css).toContain('.\${NS}-c-rowdel .\${NS}-c-row-ok {');
   expect(css).toContain('color: #ffffff; background: #b4232c');
   // 行内确认按钮必须同时带基类与危险类（只写 c-del 会退化成浏览器默认灰方块）
-  const consoleSrc = readFileSync(resolve('src/client/parts/90-console.js'), 'utf8');
+  const consoleSrc = read('src/client/parts/90-console.js');
   expect(consoleSrc).toContain("NS + '-c-row-btn ' + NS + '-c-row-ok'");
   expect(consoleSrc).toContain("NS + '-c-row-btn ' + NS + '-c-del'");
   // 每行只渲染一个 chevron（两个会把第二行撑出孤立箭头）
