@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<style>
+  :root{
+    --bg:#F5F7FD; --ink:#0B1533; --muted:#475569; --soft:#64748B; --faint:#94A3B8;
+    --line:#E5EBF7; --line2:#EDF1FA; --card:#FFFFFF; --card2:#F8FAFF; --sidebar:#F7F9FE;
+    --accent:#3B63FF; --accent2:#16A9E8; --grad1:#2F6BFF; --grad2:#14A9E6;
+    --green:#10B981; --green-bg:#E8F8F1; --green-ink:#0E8A63;
+    --blue-bg:#EEF3FF; --blue-ink:#3B5BFF; --violet-bg:#F0EDFF; --violet-ink:#6D4DFF;
+    --amber:#F59E0B; --amber-bg:#FEF6E7; --amber-ink:#B45309;
+    --shadow: 0 34px 80px -22px rgba(30,58,138,.32), 0 10px 28px rgba(30,58,138,.10);
+    --shadow-sm: 0 10px 26px -10px rgba(30,58,138,.22), 0 2px 6px rgba(30,58,138,.06);
+    --dot: rgba(100,116,139,.20);
+  }
+  [data-theme="dark"]{
+    --bg:#070B18; --ink:#F8FAFC; --muted:#B4C0D6; --soft:#8CA0BF; --faint:#64748B;
+    --line:rgba(148,163,184,.20); --line2:rgba(148,163,184,.12); --card:#0F1A30; --card2:#0C1528; --sidebar:#0A1224;
+    --accent:#7C93FF; --accent2:#38BDF8; --grad1:#8AA2FF; --grad2:#38BDF8;
+    --green:#34D399; --green-bg:rgba(52,211,153,.13); --green-ink:#6EE7B7;
+    --blue-bg:rgba(124,147,255,.15); --blue-ink:#A5B4FC; --violet-bg:rgba(167,139,250,.15); --violet-ink:#C4B5FD;
+    --amber:#FBBF24; --amber-bg:rgba(251,191,36,.12); --amber-ink:#FCD34D;
+    --shadow: 0 44px 100px -24px rgba(0,0,0,.72), 0 10px 30px rgba(0,0,0,.45);
+    --shadow-sm: 0 14px 34px -12px rgba(0,0,0,.6), 0 2px 8px rgba(0,0,0,.35);
+    --dot: rgba(148,163,184,.17);
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  html,body{width:1600px; height:800px; overflow:hidden;}
+  body{font-family:"Noto Sans SC","Microsoft YaHei","Segoe UI",sans-serif; background:var(--bg); color:var(--ink); position:relative; -webkit-font-smoothing:antialiased;}
+  .bg-glow{position:absolute; border-radius:50%; filter:blur(90px); pointer-events:none;}
+  .g1{width:760px;height:560px; right:-140px; top:-200px; background:radial-gradient(closest-side, rgba(77,107,254,.22), transparent);}
+  .g2{width:640px;height:560px; left:-180px; bottom:-240px; background:radial-gradient(closest-side, rgba(22,169,232,.15), transparent);}
+  .g3{width:420px;height:420px; left:620px; top:300px; background:radial-gradient(closest-side, rgba(109,77,255,.10), transparent);}
+  .dots{position:absolute; inset:0; background-image:radial-gradient(var(--dot) 1.3px, transparent 1.3px); background-size:26px 26px; -webkit-mask-image:linear-gradient(115deg, rgba(0,0,0,.95), rgba(0,0,0,.38) 55%, rgba(0,0,0,.8)); mask-image:linear-gradient(115deg, rgba(0,0,0,.95), rgba(0,0,0,.38) 55%, rgba(0,0,0,.8));}
+
+  /* ---------- Left copy ---------- */
+  .left{position:absolute; left:86px; top:64px; width:700px; z-index:5;}
+  .brand{display:flex; align-items:center; gap:16px;}
+  .brand-icon{width:64px; height:64px; border-radius:18px; background:#fff; display:flex; align-items:center; justify-content:center; box-shadow:0 14px 30px -8px rgba(59,99,255,.38), 0 2px 6px rgba(30,58,138,.08); border:1px solid rgba(255,255,255,.9);}
+  .brand-icon img{width:46px; height:46px; display:block;}
+  [data-theme="dark"] .brand-icon{background:#101B34; border-color:rgba(148,163,184,.18);}
+  .brand-name{font-size:31px; font-weight:900; letter-spacing:-.3px; line-height:1.1;}
+  .brand-sub{font-size:17px; font-weight:800; color:var(--accent); margin-top:5px; letter-spacing:.2px;}
+  h1{margin-top:62px; font-size:82px; line-height:1.19; font-weight:900; letter-spacing:-1.5px; color:var(--ink);}
+  h1 .grad{background:linear-gradient(92deg, var(--grad1) 5%, var(--grad2) 92%); -webkit-background-clip:text; background-clip:text; color:transparent;}
+  .lede{margin-top:28px; font-size:21px; line-height:1.78; color:var(--muted); max-width:640px; font-weight:500;}
+  .lede b{color:var(--ink); font-weight:800;}
+  .pills{display:flex; flex-wrap:wrap; gap:12px; margin-top:36px; max-width:640px;}
+  .pill{display:inline-flex; align-items:center; gap:9px; padding:12px 17px; border-radius:15px; background:var(--card); border:1px solid var(--line); box-shadow:var(--shadow-sm); font-size:16.5px; font-weight:800; color:var(--ink); white-space:nowrap;}
+  .pill svg{width:19px; height:19px; flex:none;}
+  .pill .blue{color:var(--accent);} .pill .green{color:var(--green);} .pill .violet{color:#7C5CFF;} .pill .amber{color:#F59E0B;}
+  .footnote{position:absolute; left:88px; bottom:54px; display:flex; align-items:center; gap:9px; font-size:14.5px; color:var(--soft); font-weight:600;}
+  .footnote .dot-live{width:8px; height:8px; border-radius:50%; background:var(--green); box-shadow:0 0 0 4px rgba(16,185,129,.15);}
+
+  /* ---------- Right: desktop window ---------- */
+  .window{position:absolute; left:762px; top:72px; width:790px; height:566px; border-radius:22px; background:var(--card); box-shadow:var(--shadow); border:1px solid var(--line); overflow:hidden; z-index:3;}
+  .titlebar{height:46px; display:flex; align-items:center; padding:0 18px; border-bottom:1px solid var(--line2); background:var(--card); position:relative;}
+  .lights{display:flex; gap:8px;}
+  .lights i{width:12px; height:12px; border-radius:50%; display:block;}
+  .lights i:nth-child(1){background:#FF5F57;} .lights i:nth-child(2){background:#FEBC2E;} .lights i:nth-child(3){background:#28C840;}
+  .titlebar .title{position:absolute; left:50%; transform:translateX(-50%); font-size:13.5px; font-weight:700; color:var(--soft); letter-spacing:.2px;}
+  .titlebar .local{margin-left:auto; display:flex; align-items:center; gap:6px; font-size:12px; font-weight:700; color:var(--green-ink); background:var(--green-bg); padding:4px 10px; border-radius:20px;}
+  .titlebar .local i{width:6px; height:6px; border-radius:50%; background:var(--green);}
+  .win-body{display:flex; height:calc(100% - 46px);}
+  .sidebar{width:178px; flex:none; background:var(--sidebar); border-right:1px solid var(--line2); padding:14px 12px 12px; display:flex; flex-direction:column;}
+  .sb-brand{display:flex; align-items:center; gap:7px; padding:2px 6px 12px;}
+  .sb-brand img{width:22px; height:22px;}
+  .sb-brand .d{font-size:15px; font-weight:900; letter-spacing:-.2px;}
+  .sb-brand .h{font-size:8.5px; font-weight:900; letter-spacing:.6px; color:#fff; background:#4D6BFE; padding:3px 5px; border-radius:5px;}
+  [data-theme="dark"] .sb-brand .h{color:#0B1533; background:#8AA2FF;}
+  .sb-new{display:flex; align-items:center; gap:8px; background:var(--card); border:1px solid var(--line); border-radius:11px; padding:8px 10px; font-size:12.5px; font-weight:700; color:var(--muted); margin-bottom:10px; box-shadow:0 1px 2px rgba(15,23,42,.04);}
+  .sb-new b{color:var(--accent); font-size:15px; line-height:1; font-weight:500;}
+  .sb-label{font-size:10px; font-weight:800; color:var(--faint); letter-spacing:1.1px; padding:4px 8px 6px;}
+  .nav{display:flex; flex-direction:column; gap:2px;}
+  .nav-item{display:flex; align-items:center; gap:9px; padding:8px 10px; border-radius:10px; font-size:12.5px; font-weight:600; color:var(--muted);}
+  .nav-item svg{width:15px; height:15px; opacity:.75; flex:none;}
+  .nav-item.active{background:var(--blue-bg); color:var(--blue-ink); font-weight:800;}
+  .nav-item.active svg{opacity:1;}
+  .sb-bottom{margin-top:auto; border-top:1px solid var(--line2); padding:11px 6px 2px; display:flex; align-items:center; gap:7px; font-size:11.5px; font-weight:700; color:var(--muted);}
+  .sb-bottom i{width:7px; height:7px; border-radius:50%; background:var(--green);}
+  .sb-bottom span{margin-left:auto; color:var(--faint); font-weight:600; font-size:10.5px;}
+  .main{flex:1; padding:16px 20px 14px; background:var(--card); display:flex; flex-direction:column; min-width:0;}
+  .m-head{display:flex; align-items:flex-start;}
+  .m-title{font-size:21px; font-weight:900; letter-spacing:-.2px; line-height:1.15;}
+  .m-sub{font-size:11.5px; color:var(--soft); margin-top:4px; font-weight:500;}
+  .m-actions{margin-left:auto; display:flex; gap:7px; align-items:center;}
+  .btn{font-size:11.5px; font-weight:800; border-radius:9px; padding:7px 11px; white-space:nowrap;}
+  .btn.ghost{background:var(--card); border:1px solid var(--line); color:var(--muted);}
+  .btn.primary{background:linear-gradient(135deg,#5B6CFF,#6D4DFF); color:#fff; box-shadow:0 6px 14px -6px rgba(91,108,255,.6);}
+  .tabs{display:flex; align-items:center; gap:18px; margin-top:13px; border-bottom:1px solid var(--line2); padding-bottom:0; font-size:12px; font-weight:700; color:var(--soft);}
+  .tabs .tab{padding-bottom:8px; position:relative;}
+  .tabs .tab.on{color:var(--blue-ink); font-weight:800;}
+  .tabs .tab.on:after{content:""; position:absolute; left:0; right:0; bottom:-1px; height:2px; border-radius:2px; background:var(--accent);}
+  .tabs .count{margin-left:auto; font-size:10.5px; color:var(--faint); font-weight:600;}
+  .kpis{display:grid; grid-template-columns:repeat(4,1fr); gap:9px; margin-top:12px;}
+  .kpi{background:var(--card2); border:1px solid var(--line); border-radius:13px; padding:10px 11px;}
+  .kpi .k{font-size:10px; font-weight:700; color:var(--soft);}
+  .kpi .v{font-size:21px; font-weight:900; letter-spacing:-.5px; margin-top:4px; line-height:1.1; font-variant-numeric:tabular-nums;}
+  .kpi .v small{font-size:11px; font-weight:800; color:var(--soft); margin-left:2px; letter-spacing:0;}
+  .kpi .s{font-size:9.5px; color:var(--faint); margin-top:4px; font-weight:600;}
+  .kpi .v.amber{color:var(--amber-ink);}
+  .botcard{margin-top:11px; background:var(--card); border:1px solid var(--line); border-radius:15px; padding:12px 14px 12px; box-shadow:0 4px 14px -8px rgba(30,58,138,.16); flex:1; display:flex; flex-direction:column;}
+  .bot-top{display:flex; align-items:center; gap:8px;}
+  .bot-top .live{width:8px; height:8px; border-radius:50%; background:var(--green); box-shadow:0 0 0 3px rgba(16,185,129,.14); flex:none;}
+  .bot-name{font-size:14px; font-weight:900;}
+  .tag{font-size:9.5px; font-weight:800; padding:3px 8px; border-radius:20px; white-space:nowrap;}
+  .tag.green{background:var(--green-bg); color:var(--green-ink);}
+  .tag.blue{background:var(--blue-bg); color:var(--blue-ink);}
+  .tag.violet{background:var(--violet-bg); color:var(--violet-ink);}
+  .tag.amber{background:var(--amber-bg); color:var(--amber-ink);}
+  .bot-next{margin-left:auto; font-size:10px; font-weight:700; color:var(--soft); display:flex; align-items:center; gap:4px;}
+  .bot-next b{color:var(--ink); font-weight:800;}
+  .bot-goal{font-size:12px; color:var(--muted); margin-top:8px; line-height:1.55; font-weight:500;}
+  .bot-meta{display:flex; gap:6px; flex-wrap:wrap; margin-top:8px;}
+  .meta-chip{font-size:9.5px; font-weight:700; color:var(--soft); background:var(--card2); border:1px solid var(--line2); border-radius:7px; padding:3px 7px;}
+  .meta-chip b{color:var(--ink); font-weight:800;}
+  .bot-grid{display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-top:10px;}
+  .mini{background:var(--card2); border:1px solid var(--line2); border-radius:10px; padding:7px 9px;}
+  .mini .mk{font-size:9.5px; color:var(--faint); font-weight:700;}
+  .mini .mv{font-size:11.5px; font-weight:800; margin-top:2px; color:var(--ink);}
+  .mini .mv.green{color:var(--green-ink);}
+  .budget{margin-top:10px; max-width:390px;}
+  .budget .brow{display:flex; justify-content:space-between; font-size:9.5px; color:var(--soft); font-weight:700;}
+  .budget .brow b{color:var(--ink); font-weight:800;}
+  .bar{height:5px; border-radius:6px; background:var(--line2); margin-top:5px; overflow:hidden;}
+  .bar i{display:block; width:34%; height:100%; border-radius:6px; background:linear-gradient(90deg,#4D6BFE,#16A9E8);}
+  .bot-foot{margin-top:10px; padding-top:9px; border-top:1px dashed var(--line); font-size:9.5px; color:var(--soft); display:flex; align-items:flex-start; gap:6px; font-weight:600; max-width:390px; line-height:1.5;}
+  .bot-foot svg{width:12px; height:12px; color:var(--green); flex:none;}
+
+  /* ---------- Floating approval card ---------- */
+  .float-card{position:absolute; left:1206px; top:494px; width:322px; border-radius:22px; background:var(--card); border:1px solid var(--line); box-shadow:var(--shadow); padding:17px 18px 16px; z-index:6;}
+  .fc-top{display:flex; align-items:center; gap:9px;}
+  .fc-ic{width:30px; height:30px; border-radius:9px; background:var(--amber-bg); color:var(--amber-ink); display:flex; align-items:center; justify-content:center; flex:none;}
+  .fc-ic svg{width:16px; height:16px;}
+  .fc-kicker{font-size:11px; font-weight:800; color:var(--soft); letter-spacing:.2px;}
+  .fc-kicker b{color:var(--ink);}
+  .fc-title{font-size:17px; font-weight:900; margin-top:10px; letter-spacing:-.2px;}
+  .fc-desc{font-size:11.5px; line-height:1.6; color:var(--soft); margin-top:5px; font-weight:500;}
+  .diff{margin-top:11px; background:var(--card2); border:1px solid var(--line2); border-radius:11px; padding:9px 11px; display:flex; align-items:center; gap:8px; font-family:"Cascadia Mono","Consolas",monospace; font-size:10.5px; color:var(--muted);}
+  .diff .file{font-weight:700; color:var(--ink);}
+  .diff .plus{color:#0E9F6E; font-weight:700; margin-left:auto;}
+  .diff .minus{color:#E02424; font-weight:700;}
+  [data-theme="dark"] .diff .plus{color:#34D399;} [data-theme="dark"] .diff .minus{color:#F87171;}
+  .fc-actions{display:flex; gap:8px; margin-top:12px;}
+  .fc-btn{flex:1; text-align:center; font-size:12px; font-weight:800; padding:9px 0; border-radius:10px;}
+  .fc-btn.primary{background:linear-gradient(135deg,#4D6BFE,#3B82F6); color:#fff; box-shadow:0 8px 16px -8px rgba(77,107,254,.65);}
+  .fc-btn.secondary{background:var(--card); border:1px solid var(--line); color:var(--muted);}
+  .fc-foot{margin-top:10px; font-size:9.5px; color:var(--faint); display:flex; align-items:center; gap:5px; font-weight:600;}
+  .fc-foot svg{width:11px; height:11px; flex:none;}
+
+  /* ---------- Connector + status pill ---------- */
+  .connector{position:absolute; left:0; top:0; z-index:2; pointer-events:none;}
+  .status-pill{position:absolute; left:786px; top:704px; display:flex; align-items:center; gap:10px; padding:11px 18px; border-radius:16px; background:var(--card); border:1px solid var(--line); box-shadow:var(--shadow-sm); font-size:14px; font-weight:800; color:var(--ink); z-index:5; white-space:nowrap;}
+  .status-pill .dot{width:9px; height:9px; border-radius:50%; background:var(--green); box-shadow:0 0 0 4px rgba(16,185,129,.15);}
+  .status-pill .sep{color:var(--faint); font-weight:400;}
+  .status-pill .muted{color:var(--soft); font-weight:700;}
+  .status-pill .lock{color:var(--green); display:flex; align-items:center;}
+  .status-pill .lock svg{width:15px; height:15px;}
+  .float-tag{position:absolute; left:1310px; top:46px; display:flex; align-items:center; gap:7px; padding:8px 14px; border-radius:12px; background:var(--card); border:1px solid var(--line); box-shadow:var(--shadow-sm); font-size:12.5px; font-weight:800; color:var(--muted); z-index:7;}
+  .float-tag svg{width:15px; height:15px; color:var(--accent);}
+</style>
+</head>
+<body>
+  <div class="bg-glow g1"></div><div class="bg-glow g2"></div><div class="bg-glow g3"></div>
+  <div class="dots"></div>
+
+  <!-- Left copy -->
+  <div class="left">
+    <div class="brand">
+      <div class="brand-icon"><img src="../../icon.png" alt=""></div>
+      <div>
+        <div class="brand-name">dsh-bot</div>
+        <div class="brand-sub">DeepSeek Harness 常驻 AI 队友</div>
+      </div>
+    </div>
+    <h1>把重复交给它，<br><span class="grad">把掌控留给你。</span></h1>
+    <p class="lede">按节奏自动值守的 AI 队友：<b>记得住、守得住、收得回</b>。<br>默认先演习，你点头才真正落地；出问题，一键回到执行前。</p>
+    <div class="pills">
+      <span class="pill"><svg class="blue" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M10 8.5l5.5 3.5-5.5 3.5z" fill="currentColor" stroke="none"/></svg>默认演习 dry-run</span>
+      <span class="pill"><svg class="green" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5.5c0 4.2-2.9 7.6-7 9.5-4.1-1.9-7-5.3-7-9.5V6l7-3z"/><path d="M9 12l2.2 2.2L15.5 9.8"/></svg>快照可回滚</span>
+      <span class="pill"><svg class="amber" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8.8 8l3.2 4 3.2-4M12 12v5M9 13.5h6"/></svg>人民币预算</span>
+      <span class="pill"><svg class="violet" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5" width="16" height="14" rx="3"/><path d="M4 10h16M9 5v5"/></svg>每 Bot 独立工作区</span>
+    </div>
+  </div>
+  <div class="footnote"><span class="dot-live"></span>本地优先 · 数据留在 <b style="color:var(--muted)">~/.dsh/bot</b> · 不依赖云端托管</div>
+
+  <!-- App window -->
+  <div class="window">
+    <div class="titlebar">
+      <div class="lights"><i></i><i></i><i></i></div>
+      <div class="title">dsh-bot — 常驻 AI 队友</div>
+      <div class="local"><i></i>本地运行</div>
+    </div>
+    <div class="win-body">
+      <div class="sidebar">
+        <div class="sb-brand"><img src="../../icon.png" alt=""><span class="d">deepseek</span><span class="h">HARNESS</span></div>
+        <div class="sb-new"><b>＋</b> 新会话</div>
+        <div class="sb-label">导航</div>
+        <div class="nav">
+          <div class="nav-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l2.6 5.6L20 9.4l-4.2 3.8 1.2 5.8L12 16.2 7 19l1.2-5.8L4 9.4l5.4-.8L12 3z"/></svg>插件市场</div>
+          <div class="nav-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>自动化任务</div>
+          <div class="nav-item active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="7" width="16" height="12" rx="3"/><path d="M12 7V4M9 13h.01M15 13h.01M9.5 16.2c1.6 1.2 3.4 1.2 5 0"/></svg>dsh-bot</div>
+          <div class="nav-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 7h14M5 12h14M5 17h9"/></svg>更多</div>
+        </div>
+        <div class="sb-bottom"><i></i>本地工作区<span>本机</span></div>
+      </div>
+      <div class="main">
+        <div class="m-head">
+          <div>
+            <div class="m-title">dsh-bot</div>
+            <div class="m-sub">常驻 AI 队友 · 记得住、守得住、收得回</div>
+          </div>
+          <div class="m-actions"><span class="btn ghost">导入配方</span><span class="btn primary">＋ 新建 Bot</span></div>
+        </div>
+        <div class="tabs">
+          <span class="tab on">Bot</span><span class="tab">运行记录</span><span class="tab">设置</span><span class="tab">诊断</span>
+          <span class="count">共 1 个 Bot · 今日 ¥0.0067</span>
+        </div>
+        <div class="kpis">
+          <div class="kpi"><div class="k">今日花费</div><div class="v">¥0.0067</div><div class="s">1 个 Bot 合计</div></div>
+          <div class="kpi"><div class="k">Bot 总数</div><div class="v">1<small>个</small></div><div class="s">1 个常驻守护</div></div>
+          <div class="kpi"><div class="k">待你处理</div><div class="v amber">1<small>项</small></div><div class="s">1 个目标待确认</div></div>
+          <div class="kpi"><div class="k">调度心跳</div><div class="v">刚刚</div><div class="s">后台每 30 秒检查</div></div>
+        </div>
+        <div class="botcard">
+          <div class="bot-top">
+            <span class="live"></span><span class="bot-name">dsh-bot 插件数据哨兵</span><span class="tag green">常驻守护中</span><span class="tag blue">每日简报</span>
+            <span class="bot-next">下次自动执行 <b>04:00</b></span>
+          </div>
+          <div class="bot-goal">抓取 dsh-bot 的下载量与 GitHub Stars，汇报当前值与变化。</div>
+          <div class="bot-meta">
+            <span class="meta-chip">节奏 <b>每 4 小时</b></span>
+            <span class="meta-chip">预算 <b>¥5.00 / 日</b></span>
+            <span class="meta-chip">主模型 <b>DeepSeek</b></span>
+            <span class="meta-chip">备用模型 <b>已配置</b></span>
+          </div>
+          <div class="bot-grid">
+            <div class="mini"><div class="mk">最近一轮</div><div class="mv green">成功 · 11.1s · ¥0.0067</div></div>
+            <div class="mini"><div class="mk">记忆 / 快照</div><div class="mv">63 条 · 10 个</div></div>
+            <div class="mini"><div class="mk">累计运行</div><div class="mv">62 次 · 全量留痕</div></div>
+          </div>
+          <div class="budget">
+            <div class="brow"><span>今日预算使用</span><span><b>¥0.02</b> / ¥5.00</span></div>
+            <div class="bar"><i></i></div>
+          </div>
+          <div class="bot-foot">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5.5c0 4.2-2.9 7.6-7 9.5-4.1-1.9-7-5.3-7-9.5V6l7-3z"/><path d="M9 12l2.2 2.2L15.5 9.8"/></svg>
+            真实执行前自动打快照 · 可在详情页回滚 · 工作区快照不覆盖真实桌面操作
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Floating approval card -->
+  <div class="float-card">
+    <div class="fc-top">
+      <div class="fc-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7.5V12l3 2"/></svg></div>
+      <div class="fc-kicker"><b>待你拍板</b> · 目标评估</div>
+      <span class="tag amber" style="margin-left:auto">人工确认</span>
+    </div>
+    <div class="fc-title">这一轮，算完成了吗？</div>
+    <div class="fc-desc">Bot 只报告进展或卡住；「做完了」永远由你确认，目标不会自己消失。</div>
+    <div class="diff"><span class="file">reports/2026-12-24.md</span><span class="plus">+42</span><span class="minus">−11</span></div>
+    <div class="fc-actions"><span class="fc-btn primary">确认达成</span><span class="fc-btn secondary">继续推进</span></div>
+    <div class="fc-foot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 3l7 3v5.5c0 4.2-2.9 7.6-7 9.5-4.1-1.9-7-5.3-7-9.5V6l7-3z"/></svg>工作区快照已生成 · 可整单回滚</div>
+  </div>
+
+  <!-- Connector -->
+  <svg class="connector" width="1600" height="800" viewBox="0 0 1600 800">
+    <defs>
+      <linearGradient id="lineGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4D6BFE"/><stop offset="1" stop-color="#16B8A6"/></linearGradient>
+    </defs>
+    <path d="M 1064 632 C 1110 716, 1150 690, 1204 640" fill="none" stroke="url(#lineGrad)" stroke-width="2.4" stroke-dasharray="7 8" stroke-linecap="round"/>
+    <circle cx="1064" cy="632" r="6" fill="#4D6BFE" stroke="#fff" stroke-width="3"/>
+    <circle cx="1204" cy="640" r="6" fill="#16B8A6" stroke="#fff" stroke-width="3"/>
+  </svg>
+
+  <div class="status-pill">
+    <span class="dot"></span><span>默认演习</span><span class="sep">·</span><span class="muted">写操作先出 diff 预览</span>
+    <span class="lock"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><rect x="5" y="10.5" width="14" height="10" rx="3"/><path d="M8.5 10.5V8a3.5 3.5 0 017 0v2.5"/></svg></span>
+  </div>
+
+  <div class="float-tag"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5.5c0 4.2-2.9 7.6-7 9.5-4.1-1.9-7-5.3-7-9.5V6l7-3z"/><path d="M9 12l2.2 2.2L15.5 9.8"/></svg>本地优先 · 可审计 · 可回滚</div>
+
+  <script>
+    const p = new URLSearchParams(location.search);
+    document.documentElement.dataset.theme = p.get('theme') || 'light';
+  </script>
+</body>
+</html>

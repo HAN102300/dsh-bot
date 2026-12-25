@@ -117,13 +117,66 @@
 
 
 
+        // v0.4.2 Glass 修复（强化）：运行详情是 body portal，不能只靠样式表类。
+        // 每次打开时按 DSH 的根主题属性选定实色色板，以内联 CSS 自定义属性钉在弹窗根上；
+        // 内联优先级高于玻璃插件通过 body 继承/重映射的令牌，子组件/Badge 都可直接读取。
+        // ⚠️ 必须与 30-style.js 的「浮层主题色岛」保持同一套值：CSS 供 toast/无角色浮层兜底，
+        //    这里的内联变量优先级更高，负责穿透玻璃皮肤对内层 role=dialog 的重声明。
+        //    除文字/表面/边框/状态色外，还包括主按钮前景、品牌色、焦点环与危险操作底色。
+        const RUN_DETAIL_THEME_LIGHT = {
+          '--dsw-alias-bg-layer-1': '#eef2f8', '--dsw-alias-bg-layer-2': '#f4f6fb', '--dsw-alias-bg-layer-3': '#ffffff',
+          '--dsw-alias-border-l1': '#d4dce9', '--dsw-alias-border-l2': '#b6c2d5', '--dsw-alias-border-l3': '#d4dce9',
+          '--dsw-alias-label-primary': '#172033', '--dsw-alias-label-secondary': '#39485f', '--dsw-alias-label-tertiary': '#56667e', '--dsw-alias-label-dimmed': '#64748b',
+          '--dsw-alias-label-primary-foreground': '#ffffff',
+          '--dsw-alias-brand-primary': '#3b55e6', '--dsw-alias-button-primary-fill': '#3b55e6', '--dsw-alias-button-primary-hover': '#3248cc', '--dsw-focus-ring-color': '#3b55e6',
+          '--dsw-alias-state-success-primary': '#146c43', '--dsw-alias-state-success-tertiary': 'rgba(20,108,67,.13)',
+          '--dsw-alias-state-warn-primary': '#8a5a00', '--dsw-alias-state-warn-tertiary': 'rgba(138,90,0,.14)',
+          '--dsw-alias-state-error-primary': '#b4232c',
+          '--dsw-alias-interactive-bg-hover': 'rgba(23,32,51,.07)', '--dsw-alias-interactive-bg-hover-danger': 'rgba(180,35,44,.09)',
+          '--dsh-bot-danger-bg': '#b4232c', '--dsh-bot-danger-fg': '#ffffff',
+        };
+        const RUN_DETAIL_THEME_DARK = {
+          '--dsw-alias-bg-layer-1': '#111826', '--dsw-alias-bg-layer-2': '#192233', '--dsw-alias-bg-layer-3': '#202a3d',
+          '--dsw-alias-border-l1': '#37465e', '--dsw-alias-border-l2': '#4b5d7a', '--dsw-alias-border-l3': '#4b5d7a',
+          '--dsw-alias-label-primary': '#f2f5fb', '--dsw-alias-label-secondary': '#d0d9e8', '--dsw-alias-label-tertiary': '#a8b6cd', '--dsw-alias-label-dimmed': '#94a3bb',
+          '--dsw-alias-label-primary-foreground': '#101826',
+          '--dsw-alias-brand-primary': '#8ea2ff', '--dsw-alias-button-primary-fill': '#8ea2ff', '--dsw-alias-button-primary-hover': '#a3b4ff', '--dsw-focus-ring-color': '#8ea2ff',
+          '--dsw-alias-state-success-primary': '#65d994', '--dsw-alias-state-success-tertiary': 'rgba(101,217,148,.16)',
+          '--dsw-alias-state-warn-primary': '#ffd166', '--dsw-alias-state-warn-tertiary': 'rgba(255,209,102,.15)',
+          '--dsw-alias-state-error-primary': '#ff8a93',
+          '--dsw-alias-interactive-bg-hover': 'rgba(255,255,255,.09)', '--dsw-alias-interactive-bg-hover-danger': 'rgba(255,138,147,.13)',
+          '--dsh-bot-danger-bg': '#c9343d', '--dsh-bot-danger-fg': '#ffffff',
+        };
+        function overlayThemeVars() {
+          let dark = false;
+          try { dark = document.body.hasAttribute('data-ds-dark-theme') || document.documentElement.hasAttribute('data-ds-dark-theme'); } catch { /* default light */ }
+          return dark ? RUN_DETAIL_THEME_DARK : RUN_DETAIL_THEME_LIGHT;
+        }
+
         /** 单轮运行详情弹窗 */
         // ============================================================
         // v0.4.0 · 运行详情（v040-fusion 融合布局）
         //   顶部状态行 + 4 个统计块 + 产出 + 可展开工具步骤 + 目标评估。
         //   任何入口（运行历史 / 简报 / 详情页最近运行）共用同一弹窗。
         // ============================================================
-        function RunDetailModal({ run, onClose }) {
+        function RunDetailModal({ run, onClose, onDelete }) {
+          const [confirmDel, setConfirmDel] = React.useState(false);
+          const [deleting, setDeleting] = React.useState(false);
+          const [delErr, setDelErr] = React.useState('');
+          // v0.4.2：确认态默认焦点放在「取消」（更安全）；Esc 先取消确认，再按一次才关闭弹窗。
+          const cancelRef = React.useRef(null);
+          const confirmRef = React.useRef(false);
+          confirmRef.current = confirmDel;
+          React.useEffect(() => {
+            const onKey = (e) => {
+              if (e.key !== 'Escape') return;
+              if (confirmRef.current) { setConfirmDel(false); setDelErr(''); } else { onClose(); }
+            };
+            document.addEventListener('keydown', onKey);
+            return () => document.removeEventListener('keydown', onKey);
+          }, [onClose]);
+          React.useEffect(() => { if (confirmDel) { try { cancelRef.current?.focus(); } catch { /* ignore */ } } }, [confirmDel]);
+          const cancelConfirm = () => { if (deleting) return; setConfirmDel(false); setDelErr(''); };
           const u = run.usage ?? {};
           const tokenRows = [
             ['输入', u.inputTokens],
@@ -269,8 +322,10 @@
           return h(
             'div',
             {
-              onClick: onClose,
+              onClick: (e) => { if (e.target !== e.currentTarget) return; if (confirmRef.current) cancelConfirm(); else onClose(); },
+              className: NS + '-c-run-detail',
               style: {
+                ...overlayThemeVars(),
                 position: 'fixed', inset: 0, zIndex: 10000,
                 background: 'rgba(0,0,0,.45)',
                 display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -284,6 +339,7 @@
                 role: 'dialog',
                 'aria-modal': 'true',
                 style: {
+                  ...overlayThemeVars(),
                   width: 'min(900px, 100%)', maxHeight: '88vh', display: 'flex', flexDirection: 'column',
                   background: BG_L3, borderRadius: R_LG, boxShadow: SHADOW, overflow: 'hidden',
                 },
@@ -382,19 +438,64 @@
                 )),
               ),
               // 底部
+              // v0.4.2：确认态不再挤在单行 flex 里。页脚分两行：第一行操作（导出 / 删除 / 关闭），
+              // 第二行仅在确认态出现，放完整说明 + 取消（默认焦点）+ 实色危险「确认删除」。
               h(
                 'div',
-                { style: { display: 'flex', alignItems: 'center', gap: 8, padding: '10px 16px', borderTop: `1px solid ${BORDER_L1}`, flex: 'none', background: BG_L2 || BG_L3 } },
+                { style: { display: 'flex', flexDirection: 'column', gap: 10, padding: '10px 16px 12px', borderTop: `1px solid ${BORDER_L1}`, flex: 'none', background: BG_L2 || BG_L3 } },
+                h(
+                'div',
+                { style: { display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', rowGap: 8 } },
                 h('button', {
                   type: 'button', onClick: exportMd,
-                  style: { display: 'inline-flex', alignItems: 'center', gap: 6, height: 28, padding: '0 10px', borderRadius: R_SM, border: `1px solid ${BORDER_L2}`, background: 'transparent', color: LABEL_1, cursor: 'pointer', fontSize: 12, fontFamily: FONT },
+                  style: { display: 'inline-flex', alignItems: 'center', gap: 6, height: 28, padding: '0 10px', borderRadius: R_SM, border: `1px solid ${BORDER_L2}`, background: 'transparent', color: LABEL_1, cursor: 'pointer', fontSize: 12, fontFamily: FONT, flexShrink: 0 },
                 }, '导出这条 .md'),
-                h('span', { style: { fontSize: 10, color: LABEL_3 } }, '含全文输出、工具调用、演习预览与目标评估'),
-                h('span', { style: { flex: 1 } }),
+                h('span', { style: { fontSize: 10, color: LABEL_3, flex: '0 1 auto', minWidth: 0, lineHeight: '16px' } }, '含全文输出、工具调用、演习预览与目标评估'),
+                onDelete && !confirmDel
+                  ? h('button', {
+                      type: 'button',
+                      onClick: () => { setConfirmDel(true); setDelErr(''); },
+                      style: { display: 'inline-flex', alignItems: 'center', height: 28, padding: '0 8px', borderRadius: R_SM, border: 'none', background: 'transparent', color: ERR, cursor: 'pointer', fontSize: 12, fontFamily: FONT, flexShrink: 0, whiteSpace: 'nowrap' },
+                      'aria-label': '删除这条运行记录',
+                    }, '删除这条记录')
+                  : null,
+                h('span', { style: { flex: '1 1 auto' } }),
                 h('button', {
                   type: 'button', onClick: onClose,
-                  style: { height: 28, padding: '0 12px', borderRadius: R_SM, border: 'none', background: BRAND, color: LABEL_FG, cursor: 'pointer', fontSize: 12, fontWeight: 500, fontFamily: FONT },
+                  style: { height: 28, padding: '0 12px', borderRadius: R_SM, border: 'none', background: 'var(--dsw-alias-button-primary-fill, ' + BRAND + ')', color: 'var(--dsw-alias-label-primary-foreground, #fff)', cursor: 'pointer', fontSize: 12, fontWeight: 600, fontFamily: FONT, flexShrink: 0, whiteSpace: 'nowrap' },
                 }, '关闭'),
+                ),
+                confirmDel
+                  ? h(
+                      'div',
+                      { role: 'alertdialog', 'aria-label': '确认删除运行记录', style: { display: 'flex', flexDirection: 'column', gap: 8, padding: '10px 12px', borderRadius: R_SM, border: `1px solid color-mix(in srgb, ${ERR} 38%, transparent)`, background: 'color-mix(in srgb, ' + ERR + ' 8%, transparent)' } },
+                      h('div', { style: { fontSize: 12, fontWeight: 600, color: LABEL_1, lineHeight: '18px' } }, '删除这条运行记录？'),
+                      h('div', { style: { fontSize: 11, lineHeight: '17px', color: LABEL_2 } }, '只删除历史记录，不可恢复；不会撤销工作区快照、记忆、目标进度或电脑操作；该条不再计入今日 / 本月已记录花费与简报统计（供应商账单不变）。'),
+                      h(
+                        'div',
+                        { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' } },
+                        delErr ? h('span', { style: { fontSize: 11, color: ERR, flex: '1 1 160px', lineHeight: '16px' } }, '删除失败：' + delErr + '（记录仍在，可重试）') : h('span', { style: { flex: '1 1 auto' } }),
+                        h('button', {
+                          type: 'button', ref: cancelRef, disabled: deleting, onClick: cancelConfirm,
+                          style: { height: 28, padding: '0 12px', borderRadius: R_SM, border: `1px solid ${BORDER_L2}`, background: 'var(--dsw-alias-bg-layer-3, #fff)', color: LABEL_1, cursor: deleting ? 'not-allowed' : 'pointer', fontSize: 12, fontFamily: FONT, flexShrink: 0, whiteSpace: 'nowrap' },
+                        }, '取消'),
+                        h('button', {
+                          type: 'button', disabled: deleting,
+                          onClick: async () => {
+                            setDelErr(''); setDeleting(true);
+                            try {
+                              const res = await onDelete(run);
+                              if (res && res.error) { setDelErr(String(res.error)); return; }
+                              onClose();
+                            } catch (e) { setDelErr(String(e?.message ?? e)); }
+                            finally { setDeleting(false); }
+                          },
+                          style: { height: 28, padding: '0 12px', borderRadius: R_SM, border: '1px solid transparent', background: 'var(--dsh-bot-danger-bg, #b4232c)', color: 'var(--dsh-bot-danger-fg, #ffffff)', cursor: deleting ? 'not-allowed' : 'pointer', fontSize: 12, fontWeight: 600, opacity: deleting ? .65 : 1, fontFamily: FONT, flexShrink: 0, whiteSpace: 'nowrap' },
+                          'aria-label': '确认删除这条运行记录',
+                        }, deleting ? '删除中…' : '确认删除'),
+                      ),
+                    )
+                  : null,
               ),
             ),
           );

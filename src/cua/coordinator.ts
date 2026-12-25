@@ -25,6 +25,8 @@ export interface CuaStatus {
 
 const PRESET_ID = 'dsh-bot-cua-v1';
 const LOCK_NAME = 'cua-desktop.lock';
+/** v0.4.2：活跃运行标记；进程异常退出后用于生成“被中断”记录，不盲重试。 */
+const ACTIVE_NAME = 'cua-active.json';
 
 /** 运行中模型异常用户文案（内部 code 不直接丢给用户）。 */
 function statusFromOutput(records: any[]): { stage: CuaStage; note: string } {
@@ -51,6 +53,8 @@ export class CuaCoordinator {
   private svc(name: string): any { try { return typeof this.ctx?.get === 'function' ? this.ctx.get(name) : (this.ctx as any)?.[name]; } catch { return undefined; } }
   private now() { return (this.opts.nowIso ?? (() => new Date().toISOString()))(); }
   private get lockPath() { return path.join(this.opts.service.homeDir, LOCK_NAME); }
+  private get activePath() { return path.join(this.opts.service.homeDir, ACTIVE_NAME); }
+  private recoveryDone = false;
 
   private async initHost(): Promise<void> {
     if (this.hostInit) return this.hostInit;
@@ -104,8 +108,50 @@ export class CuaCoordinator {
   }
   private async releaseLock(runId: string) { try { const cur = this.readLock(); if (cur?.runId === runId) await fsp.unlink(this.lockPath); } catch { /* ignore */ } }
 
+  private readActive(): any { try { return JSON.parse(requireFsRead(this.activePath)); } catch { return null; } }
+  private writeActive(data: any) { try { requireFsWrite(this.activePath, JSON.stringify(data)); } catch { /* best effort */ } }
+  private touchActiveStage(a: CuaActive) { try { const act = this.readActive(); if (act?.runId === a.runId) { act.stage = a.stage; act.heartbeatAt = Date.now(); this.writeActive(act); } } catch { /* ignore */ } }
+
+  /**
+   * v0.4.2：进程崩溃/被杀后，把上次未完成的 CUA 运行补记为 failed(CUA_INTERRUPTED)。
+   * 只做一次；不重试、不恢复会话、不改动锁以外状态。
+   *
+   * 审查补强（v0.4.2 修复）：
+   *   - status() 与 start() 都会调用；start() 必须先把上一个进程留下的活跃标记补记完，
+   *     否则 writeActive() 会直接覆盖它，那条被中断的 run 就永远丢了。
+   *   - 若该 runId 已有终态记录（例如同一毫秒内崩溃前已写盘、或上次恢复只写了一半），
+   *     绝不覆盖成中断记录；只清理活跃标记。
+   */
+  private async recoverInterrupted(): Promise<void> {
+    if (this.recoveryDone) return;
+    this.recoveryDone = true;
+    const act = this.readActive();
+    if (!act?.runId || !act?.botId) return;
+    const stale = act.pid !== process.pid || !this.alive(act.pid) || Date.now() - Number(act.heartbeatAt || 0) > 120000;
+    if (!stale) return;
+    // 本进程正在运行它时不能误判
+    if (this.active && this.active.runId === act.runId && !this.active.done) return;
+    const note = '上次电脑操作被中断（DSH 进程退出或异常），本轮未确认完成，已按失败记录；不会自动重试。';
+    let alreadyFinal = false;
+    try { await this.opts.service.getRun(act.botId, act.runId); alreadyFinal = true; } catch { /* 没有记录才补记 */ }
+    if (!alreadyFinal) {
+      try {
+        await this.opts.service.saveRun({
+          id: act.runId, botId: act.botId, trigger: 'manual', startedAt: act.startedAt || this.now(), endedAt: this.now(),
+          dryRun: false, status: 'failed',
+          steps: [{ index: 0, kind: 'llm', name: 'cua-session', durationMs: 0, args: { cuaMode: 'host-managed-manual', sessionId: act.sessionId, preset: PRESET_ID, interrupted: true }, result: { output: note }, error: { code: 'CUA_INTERRUPTED', message: note } }],
+          usage: { inputTokens: 0, outputTokens: 0, cacheHitTokens: 0, cacheMissTokens: 0, reasoningTokens: 0, costCny: undefined, costKind: 'unknown', costNote: '电脑操作被中断，未取回 token 计量；费用未知。' },
+          error: { code: 'CUA_INTERRUPTED', message: note },
+          cua: { sessionId: act.sessionId || '', status: 'failed', redacted: true, note },
+        } as any);
+      } catch { /* 记录失败不能阻塞状态查询 */ }
+    }
+    try { await fsp.unlink(this.activePath); } catch { /* ignore */ }
+  }
+
   async status(botId?: string): Promise<CuaStatus> {
     await this.initHost();
+    await this.recoverInterrupted();
     let enabled = false; let bot: BotIdentity | undefined;
     if (botId) { try { bot = await this.opts.service.get(botId); const allowed = bot.capabilities.allowedTools ?? []; enabled = bot.capabilities.allowComputerUse === true && (allowed.includes('cua') || allowed.includes('cua_run_code')); } catch { /* ignore */ } }
     if (this.active && !this.active.done) return { available: false, code: 'BUSY', title: '电脑操作正在运行', detail: '另一个手动电脑操作任务正在使用桌面，请先停止它。', action: 'stop', enabled, hostReady: this.hostReady, busy: true, active: this.publicActive(this.active) };
@@ -129,6 +175,8 @@ export class CuaCoordinator {
 
   async start(botId: string, userTask?: string): Promise<{ ok: boolean; code?: string; message?: string; runId?: string; sessionId?: string }> {
     await this.initHost();
+    // v0.4.2：先收尾上一进程遗留的活跃标记，避免随后的 writeActive 覆盖掉被中断的 run。
+    await this.recoverInterrupted();
     const bot = await this.opts.service.get(botId).catch(() => undefined);
     if (!bot) return { ok: false, code: 'BOT_NOT_FOUND', message: '找不到 Bot' };
     const allowed = bot.capabilities.allowedTools ?? [];
@@ -144,8 +192,9 @@ export class CuaCoordinator {
       if (!sessionId) throw new Error('宿主没有返回 sessionId');
       const goal = await this.opts.service.getGoal(botId).catch(() => undefined);
       const a: CuaActive = { runId, botId, sessionId, startedAt: this.now(), stage: 'waiting_session', controller: new AbortController(), done: false };
+      this.writeActive({ pid: process.pid, runId, botId, sessionId, startedAt: a.startedAt, stage: a.stage, heartbeatAt: Date.now() });
       (a as any).task = this.buildTask(bot, goal, userTask);
-      a.heartbeat = setInterval(() => { try { const cur = this.readLock(); if (cur?.runId === runId) { cur.heartbeatAt = Date.now(); requireFsWrite(this.lockPath, JSON.stringify(cur)); } } catch { /* ignore */ } }, 5000);
+      a.heartbeat = setInterval(() => { try { const cur = this.readLock(); if (cur?.runId === runId) { cur.heartbeatAt = Date.now(); requireFsWrite(this.lockPath, JSON.stringify(cur)); } const act = this.readActive(); if (act?.runId === runId) { act.stage = a.stage; act.heartbeatAt = Date.now(); this.writeActive(act); } } catch { /* ignore */ } }, 5000);
       if (typeof (a.heartbeat as any)?.unref === 'function') (a.heartbeat as any).unref();
       this.active = a;
       // 等待客户端 openSession 回执；60 秒未回执则停止并释放锁。
@@ -167,6 +216,7 @@ export class CuaCoordinator {
       const accepted = await this.sc.prompt({ sessionId, requestId: crypto.randomUUID(), mode: 'queue', content: [{ type: 'text', text: task }] }, a.controller.signal);
       if (accepted && accepted.accepted === false) throw new Error('prompt 未被接受');
       a.stage = 'running'; a.note = '正在操作电脑。若出现授权卡，请在已打开的会话中允许或拒绝。';
+      this.touchActiveStage(a);
       (a as any).monitoring = true;
       void this.monitor(a);
       return { ok: true };
@@ -196,13 +246,13 @@ export class CuaCoordinator {
         catch (e: any) { if (a.controller.signal.aborted) break; throw e; }
         if (a.controller.signal.aborted) break;
         reason = String(w?.reason ?? 'idle');
-        if (reason !== 'input-required' && a.stage !== 'stopping') { a.stage = 'running'; a.pendingInput = undefined; }
+        if (reason !== 'input-required' && a.stage !== 'stopping') { a.stage = 'running'; a.pendingInput = undefined; this.touchActiveStage(a); }
         if (reason === 'timeout') {
           const bot = await this.opts.service.get(a.botId).catch(() => undefined);
           if (bot) { lastUsage = await this.usageFor(bot, a); if (lastUsage.costKind !== 'unknown' && typeof lastUsage.costCny === 'number' && lastUsage.costCny >= bot.budget.dailyCny) { a.note = '电脑操作估算费用达到每日预算上限，已停止并释放。'; await this.stopRun(a.runId, true); break; } }
           continue;
         }
-        if (reason === 'input-required') { a.stage = 'waiting_approval'; a.pendingInput = Array.isArray(w?.state?.pendingInput) ? w.state.pendingInput.map(String).slice(0, 5) : ['approval']; a.note = '正在等你在已打开的会话里处理授权卡。';
+        if (reason === 'input-required') { a.stage = 'waiting_approval'; this.touchActiveStage(a); a.pendingInput = Array.isArray(w?.state?.pendingInput) ? w.state.pendingInput.map(String).slice(0, 5) : ['approval']; a.note = '正在等你在已打开的会话里处理授权卡。';
           // 关键：sessionController.wait 在有待处理问题时立即返回 input-required。
           // 绝不能无间隔 continue（会形成微任务忙循环，饿死宿主事件循环并让授权点击/落盘卡死）。
           await new Promise<void>((resolve) => { let settled = false; const done = () => { if (settled) return; settled = true; clearTimeout(timer); a.controller.signal.removeEventListener('abort', done); resolve(); }; const timer = setTimeout(done, 750); a.controller.signal.addEventListener('abort', done, { once: true }); });
@@ -248,6 +298,7 @@ export class CuaCoordinator {
       };
       try { await this.opts.service.saveRun(rec); } catch { /* best effort */ }
       await this.releaseLock(a.runId);
+      try { const act = this.readActive(); if (act?.runId === a.runId) await fsp.unlink(this.activePath); } catch { /* ignore */ }
       // 保留终态供客户端读取一次；下一次 start 时被新 active 覆盖。把 active 的 done 保留，status 仍能显示终态。
     })();
     return a.finalizing;

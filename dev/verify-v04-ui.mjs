@@ -127,7 +127,8 @@ console.log('② 运行历史：真分页，无「加载更早」');
     trigger: 'goal', startedAt: now, endedAt: now, dryRun: false,
     usage: { costCny: 0.0069, costKind: 'exact' },
   }));
-  const queue = baseQueue('runs', [one], 'bot_a', 'history', [runs, { successRate: 0.9, sample: 9 }, 'all', 1, 25, 3, '']);
+  // v0.4.2：ConsoleRuns 新增 confirmDelId/deletingId/delErr 三个 state，占位对齐。
+  const queue = baseQueue('runs', [one], 'bot_a', 'history', [runs, '', '', '', { successRate: 0.9, sample: 9 }, 'all', 1, 25, 3, '']);
   const flat = renderMain(queue);
   const text = textOf(flat);
   check(!!hasClass(flat, '-c-pager')[0], '出现分页器（-c-pager）');
@@ -136,6 +137,23 @@ console.log('② 运行历史：真分页，无「加载更早」');
   check(!text.includes('加载更早'), '不再出现「加载更早的记录」');
   check(exactClass(flat, 'dsh-bot-c-run').length === 10, '当前页只渲染 10 条');
   check(text.includes('共 25 条'), '显示服务端真实总数 25');
+  check(flat.some((n) => typeof n.props?.['aria-label'] === 'string' && n.props['aria-label'].startsWith('删除运行记录 #')), 'v0.4.2：运行记录每行有删除入口（aria-label）');
+  // v0.4.2 审查补强：每行只能有一个 chevron，删除按钮必须带 .c-row-btn 基类（否则退化成浏览器默认灰方块）
+  check(exactClass(flat, 'dsh-bot-c-run').every((row) => {
+    const kids = Array.isArray(row.children) ? row.children.flat(Infinity).filter((x) => x && typeof x === 'object') : [];
+    return kids.filter((x) => x.props?.className === 'cv').length === 1;
+  }), 'v0.4.2：每行恰好一个 chevron（不再出现孤立的第二行箭头）');
+  const delBtn = flat.find((n) => n.type === 'button' && typeof n.props?.['aria-label'] === 'string' && n.props['aria-label'].startsWith('删除运行记录 #'));
+  check(!!delBtn && String(delBtn.props?.className ?? '').includes('dsh-bot-c-row-btn') && String(delBtn.props?.className ?? '').includes('dsh-bot-c-del'), 'v0.4.2：行尾删除按钮带 c-row-btn + c-del 样式类');
+  check(flat.some((n) => n.type === 'span' && String(n.props?.className ?? '').includes('dsh-bot-c-rowdel')), 'v0.4.2：删除按钮包裹在独立命中区 c-rowdel 内');
+  // 行内确认态：确认删除是带高对比危险类的按钮，不是纯文本
+  const qConfirm = baseQueue('runs', [one], 'bot_a', 'history', [runs, 'run_0', '', '', { successRate: 0.9, sample: 9 }, 'all', 1, 25, 3, '']);
+  const confirmFlat = renderMain(qConfirm);
+  const okBtn = confirmFlat.find((n) => n.type === 'button' && n.props?.['aria-label'] === '确认删除运行记录 #run_0');
+  const cancelBtn = confirmFlat.find((n) => n.type === 'button' && JSON.stringify(n.children) === '["取消"]');
+  check(!!okBtn && String(okBtn.props?.className ?? '').includes('dsh-bot-c-row-ok') && JSON.stringify(okBtn.children).includes('确认删除'), 'v0.4.2：行内确认态渲染「确认删除」按钮并带 c-row-ok 危险类');
+  check(!!cancelBtn, 'v0.4.2：行内确认态有「取消」按钮');
+  check(!confirmFlat.some((n) => n.type === 'button' && typeof n.props?.['aria-label'] === 'string' && n.props['aria-label'] === '删除运行记录 #run_0'), 'v0.4.2：确认态隐藏普通垃圾桶入口，避免重复');
 }
 
 console.log('③ 每日简报：两块卡等高、有间距');
@@ -183,6 +201,21 @@ console.log('④ P1 运行详情：工具展开含参数与结果预览，演习
   check(text.includes('调用参数') && text.includes('hello world'), '工具步骤展开含调用参数');
   check(text.includes('结果预览') && text.includes('未执行，无真实输出'), '工具步骤展开含结果预览');
   check(text.includes('备用模型接管') && text.includes('已由备用模型接管一次'), 'issue #9：运行详情显示备用模型接管标记');
+  check(text.includes('删除这条记录'), 'v0.4.2：运行详情页脚有单条删除入口');
+  // v0.4.2 审查补强：详情确认态采用两行页脚 + 高对比实色危险按钮，Esc/取消/确认齐全
+  const qd = baseQueue('bots', [one], 'bot_a');
+  qd[9] = dryRun;
+  qd.push(true, false, ''); // RunDetailModal 的 confirmDel/deleting/delErr
+  const confirmDetail = renderMain(qd);
+  const cdText = textOf(confirmDetail);
+  check(cdText.includes('删除这条运行记录？') && cdText.includes('只删除历史记录，不可恢复'), 'v0.4.2：详情确认态有标题与完整不可恢复说明');
+  check(cdText.includes('供应商账单不变'), 'v0.4.2：详情确认说明提到供应商账单不变');
+  const cdOk = confirmDetail.find((n) => n.type === 'button' && n.props?.['aria-label'] === '确认删除这条运行记录');
+  const cdCancel = confirmDetail.find((n) => n.type === 'button' && JSON.stringify(n.children) === '["取消"]');
+  check(!!cdOk && String(cdOk.props?.style?.background ?? '').includes('--dsh-bot-danger-bg'), 'v0.4.2：详情「确认删除」使用色岛里的实色危险底（不再用浅粉底白字）');
+  check(!!cdCancel, 'v0.4.2：详情确认态有「取消」按钮');
+  check(confirmDetail.some((n) => n.props?.role === 'alertdialog' && n.props?.['aria-label'] === '确认删除运行记录'), 'v0.4.2：详情确认区有 alertdialog 语义');
+  check(!confirmDetail.some((n) => n.type === 'button' && typeof n.props?.['aria-label'] === 'string' && n.props['aria-label'] === '删除这条运行记录'), 'v0.4.2：详情确认态隐藏普通删除入口');
 }
 
 console.log('⑤ 导入配方：先打开融合三步窗，不再直接弹 file picker');

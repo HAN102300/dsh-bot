@@ -945,7 +945,7 @@
               },
               h(
                 'div',
-                { className: NS + '-c-mm ' + NS + '-c-scope' },
+                { className: NS + '-c-mm ' + NS + '-c-scope', style: { ...overlayThemeVars() } },
                 h(
                   'div',
                   { className: NS + '-c-mm-head' },
@@ -1867,7 +1867,7 @@
           }, [onClose]);
           return portal(
             h('div', { className: NS + '-c-mm-back', onClick: (e) => { if (e.target === e.currentTarget) onClose(); } },
-              h('div', { className: NS + '-c-mm ' + NS + '-c-scope', role: 'dialog', 'aria-modal': 'true', 'aria-label': '快照列表' },
+              h('div', { className: NS + '-c-mm ' + NS + '-c-scope', style: { ...overlayThemeVars() }, role: 'dialog', 'aria-modal': 'true', 'aria-label': '快照列表' },
                 h('div', { className: NS + '-c-mm-head' },
                   h('span', { className: 't' }, '快照'),
                   h('span', { className: 'c num' }, list.length + ' 个 · 保留最近 10 个'),
@@ -2055,8 +2055,11 @@
         }
 
         // ---------- 运行记录 tab ----------
-        function ConsoleRuns({ bots, busy, onOpenRun, day, onClearDay }) {
+        function ConsoleRuns({ bots, busy, onOpenRun, day, onClearDay, onDeleted }) {
           const [runs, setRuns] = React.useState(null);
+          const [confirmDelId, setConfirmDelId] = React.useState('');
+          const [deletingId, setDeletingId] = React.useState('');
+          const [delErr, setDelErr] = React.useState('');
           const [health, setHealth] = React.useState(null);
           const [filter, setFilter] = React.useState('all');
           const [page, setPage] = React.useState(1);
@@ -2144,6 +2147,7 @@
               'div',
               { className: NS + '-c-card-body tight' },
               err ? h('div', { style: { fontSize: 12, color: 'var(--dsw-alias-state-error-primary)' } }, err) : null,
+              delErr ? h('div', { style: { fontSize: 12, color: 'var(--dsw-alias-state-error-primary)' } }, '删除失败：' + delErr + '（记录仍在，可重试）') : null,
               !runs
                 ? h('div', { className: NS + '-c-empty' }, h('p', null, '正在读取运行记录…'))
                 : list.length === 0
@@ -2154,7 +2158,7 @@
                         {
                           key: r.id,
                           className: NS + '-c-run',
-                          style: { cursor: 'pointer', gridTemplateColumns: '6px 40px minmax(0,1fr) auto auto auto 12px' },
+                          style: { cursor: 'pointer', gridTemplateColumns: '6px 40px minmax(0,1fr) auto auto auto auto 12px' },
                           onClick: () => onOpenRun(r),
                         },
                         h('span', {
@@ -2167,6 +2171,49 @@
                         h('span', { style: { color: 'var(--dsw-alias-label-secondary)' } }, r.botName),
                         h('span', { className: 'cs num' }, fmtCost(r.usage)),
                         h('span', { className: 'id' }, '#' + String(r.id).slice(0, 8)),
+                        h(
+                          'span',
+                          { className: NS + '-c-rowdel', onClick: (e) => e.stopPropagation() },
+                          confirmDelId === r.id
+                            ? [
+                                h('button', {
+                                  key: 'ok', type: 'button', className: NS + '-c-row-btn ' + NS + '-c-row-ok',
+                                  disabled: deletingId === r.id,
+                                  'aria-label': '确认删除运行记录 #' + r.id,
+                                  onClick: async () => {
+                                    setDeletingId(r.id); setDelErr('');
+                                    try {
+                                      const j = await cpost('/runs/delete', { botId: r.botId, runId: r.id, confirm: true });
+                                      if (!j?.ok) throw new Error(j?.message || '删除失败');
+                                      setConfirmDelId('');
+                                      if (j.value?.deleted === false) {
+                                        // 已被别处删掉：同样刷新，但不重复提示失败
+                                        await load(page);
+                                        if (onDeleted) onDeleted(r);
+                                        return;
+                                      }
+                                      const nextPage = list.length - 1 === 0 && safe > 1 ? safe - 1 : safe;
+                                      if (nextPage !== page) setPage(nextPage); else await load(page);
+                                      if (onDeleted) onDeleted(r);
+                                    } catch (e) { setDelErr(String(e?.message ?? e)); }
+                                    finally { setDeletingId(''); }
+                                  },
+                                }, deletingId === r.id ? '删除中…' : '确认删除'),
+                                h('button', {
+                                  key: 'cancel', type: 'button', className: NS + '-c-row-btn',
+                                  disabled: deletingId === r.id,
+                                  onClick: () => { setConfirmDelId(''); setDelErr(''); },
+                                }, '取消'),
+                              ]
+                            : h('button', {
+                                type: 'button',
+                                className: NS + '-c-row-btn ' + NS + '-c-del',
+                                title: '删除这条运行记录',
+                                'aria-label': '删除运行记录 #' + r.id,
+                                onClick: () => { setConfirmDelId(r.id); setDelErr(''); },
+                              }, h('svg', { width: 14, height: 14, viewBox: '0 0 24 24', fill: 'none', 'aria-hidden': 'true' },
+                                  h('path', { d: 'M4 7h16M9 7V5h6v2M7 7l1 13h8l1-13M10 11v6M14 11v6', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round', strokeLinejoin: 'round' }))),
+                        ),
                         h('span', { className: 'cv' }, h(IconChevron, { size: 12 })),
                       ),
                     ),
@@ -2762,7 +2809,7 @@
                   ),
                   runsTab === 'brief'
                     ? h(DailyBrief, { day: runsDay, onViewDay: (d) => { setRunsDay(d); setRunsTab('history'); } })
-                    : h(ConsoleRuns, { bots, busy, onOpenRun: setOpenRun, day: runsDay, onClearDay: () => setRunsDay('') }),
+                    : h(ConsoleRuns, { bots, busy, onOpenRun: setOpenRun, day: runsDay, onClearDay: () => setRunsDay(''), onDeleted: () => { void refresh(); if (sel) void loadDetail(sel); } }),
                 )
               : tab === 'settings'
                 ? h(ConsoleSettings, { bots, busy })
@@ -2873,7 +2920,7 @@
                     },
                     h(
                       'div',
-                      { className: NS + '-c-modal-card' },
+                      { className: NS + '-c-modal-card', style: { ...overlayThemeVars() } },
                       h(FormPanel, {
                         form,
                         busy,
@@ -2890,7 +2937,22 @@
                   )
                 : null,
             openRun
-              ? h(RunDetailModal, { run: openRun, onClose: () => setOpenRun(null) })
+              ? h(RunDetailModal, {
+                  run: openRun,
+                  onClose: () => setOpenRun(null),
+                  onDelete: async (run) => {
+                    const botId = run?.botId || openRun?.botId || sel;
+                    try {
+                      const j = await cpost('/runs/delete', { botId, runId: run.id, confirm: true });
+                      if (!j?.ok) return { error: j?.message || '删除失败' };
+                      if (j.value?.deleted === false) setNotice('该记录已不存在，已刷新');
+                      else setNotice('已删除运行记录 #' + run.id);
+                      await refresh();
+                      if (sel) await loadDetail(sel);
+                      return {};
+                    } catch (e) { return { error: String(e?.message ?? e) }; }
+                  },
+                })
               : null,
           );
         }

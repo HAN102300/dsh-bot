@@ -1,70 +1,67 @@
-# dsh-bot
+<div align="center">
 
-**DSH 里的常驻 AI 队友：记得住、守得住、收得回。**
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/hero-dark.webp">
+  <img src="assets/hero-light.webp" alt="dsh-bot：把重复交给它，把掌控留给你。DeepSeek Harness 常驻 AI 队友" width="100%">
+</picture>
 
-把「每过 4 小时查一下服务」「每天早上汇总 Git 提交」这类重复工作，交给一个**有记忆、有预算、可回滚**的 AI 队友。它按节奏自动执行，每次动作前先演习；你点头后才真正落地，出了问题可以一键回到执行前。
+### 记得住 · 守得住 · 收得回
 
-[![CI](https://github.com/HAN102300/dsh-bot/actions/workflows/ci.yml/badge.svg)](https://github.com/HAN102300/dsh-bot/actions/workflows/ci.yml)
-[![npm version](https://img.shields.io/npm/v/@zifeng1023/dsh-bot.svg)](https://www.npmjs.com/package/@zifeng1023/dsh-bot)
-[![license](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
-[![DSH](https://img.shields.io/badge/DSH-%E2%89%A5%200.2.0-6f42c1)](https://deepseek-harness.github.io/)
+**DeepSeek Harness 里的常驻 AI 队友。** 把「每过 4 小时查一下服务」「每天早上汇总 Git 提交」这类重复工作，交给一个**有记忆、有预算、可回滚**的 AI 队友：按节奏自动执行，每次动作前先演习，你点头后才真正落地，出了问题一键回到执行前。
 
-![dsh-bot 概览](https://raw.githubusercontent.com/HAN102300/dsh-bot/main/assets/screenshot-v040-1.png)
+<p>
+  <a href="https://github.com/HAN102300/dsh-bot/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/HAN102300/dsh-bot/ci.yml?branch=main&style=flat-square&label=CI&labelColor=2B3245" alt="CI"></a>
+  <a href="https://www.npmjs.com/package/@zifeng1023/dsh-bot"><img src="https://img.shields.io/npm/v/@zifeng1023/dsh-bot?style=flat-square&labelColor=2B3245&color=4D6BFE&logo=npm" alt="npm version"></a>
+  <a href="https://www.npmjs.com/package/@zifeng1023/dsh-bot"><img src="https://img.shields.io/npm/dm/@zifeng1023/dsh-bot?style=flat-square&labelColor=2B3245&color=4D6BFE&logo=npm" alt="npm downloads"></a>
+  <a href="https://github.com/HAN102300/dsh-bot/releases/latest"><img src="https://img.shields.io/github/v/release/HAN102300/dsh-bot?style=flat-square&labelColor=2B3245&color=4D6BFE&logo=github" alt="GitHub release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-4D6BFE?style=flat-square&labelColor=2B3245" alt="License: MIT"></a>
+  <img src="https://img.shields.io/badge/DSH-%E2%89%A5%200.2.0-4D6BFE?style=flat-square&labelColor=2B3245" alt="DSH >= 0.2.0">
+  <img src="https://img.shields.io/badge/status-v0.4.1-0E9F7E?style=flat-square&labelColor=2B3245" alt="v0.4.1">
+</p>
 
----
+<p>
+  <a href="#三分钟上手"><strong>🚀 三分钟上手</strong></a> ·
+  <a href="#界面一览"><strong>🖥️ 看真实界面</strong></a> ·
+  <a href="#它是怎么工作的"><strong>🏗️ 架构图</strong></a> ·
+  <a href="#安装"><strong>📦 安装</strong></a> ·
+  <a href="#常见问题"><strong>❓ FAQ</strong></a>
+</p>
 
-## 它能替你做什么
+</div>
 
-- **定时值守**：每 N 小时 / 每天 / 每周自动跑，报告结果并留下完整运行记录。
-- **持续守护**：常驻目标不会因为一轮结束就消失，它会记住进展、继续盯着。
-- **可逆执行**：默认先演习；真实执行前自动打快照，事后可整单回滚。
-- **成本可控**：按 Bot 设置人民币日 / 月预算，逐轮显示 token 与估算费用。
-
-你只需要说：
-
-> 「每过 4 小时报告一次我的服务运行状态」
-> 「每天早上 9 点汇总一下 Git 提交」
-> 「持续盯着这个目录，有新文件就整理归档」
-
----
-
-## 三分钟上手
-
-1. **安装插件**：见下方「安装」，重启 DeepSeek Harness。
-2. **说出需求**：在聊天框里带上「每过 N 小时 / 每天 / 持续盯着」这类节奏词。
-3. **确认接手**：Bot 会复述目标、节奏和预算，确认后先跑一次**演习**（dry-run，无真实副作用）。
-4. **放行真跑**：演习没问题后说「真实执行吧」，之后到点自动运行。
-5. **看结果**：侧边栏 **dsh-bot → 运行记录** 查看每轮状态、花费、工具调用与完整报告。
+> [!IMPORTANT]
+> **包名请认准 `@zifeng1023/dsh-bot`。** npm 上的裸名 `dsh-bot` 是另一位维护者的独立包（最新 v0.1.1），与本项目无关。命令行安装请使用带作用域的完整包名。
 
 ---
 
-## 为什么值得信任：三根支柱
+## ✨ 为什么是 dsh-bot
 
-### 🧠 记得住
+大多数 AI 对话止于「聊完这一轮」。dsh-bot 想解决的是**下一轮、下一天、下一个目标**：它有自己的身份、工作区、记忆、预算和运行记录，像一个真正能托付的队友那样持续值守——而不是一个定时发消息的脚本。
 
-具名身份、独立工作区、跨会话记忆。它知道自己上次做到哪、你喜欢什么格式、目标推进到第几轮。
-
-### 🎯 守得住
-
-目标驱动（一次性任务 / 常驻守护），到点自动跑。Bot 只能报告进展或标记卡住，**「做完了」永远由你拍板**。
-
-### 🔄 收得回
+<div align="center">
+  <img src="assets/pillars.svg" alt="dsh-bot 的三根支柱：记得住、守得住、收得回" width="100%">
+</div>
 
 | 常见风险 | dsh-bot 的做法 |
 |---|---|
-| 演习其实真执行了 | **默认 dry-run，工具执行前拦截** |
-| 停止 ≠ 撤销已完成操作 | **执行前后双快照，一键整单回滚** |
-| 成本失控 | **人民币预算熔断 + 逐轮费用透明** |
-| 审计只剩最近几条 | **全量运行记录，每次工具调用可追溯** |
+| 「演习」其实偷偷真执行了 | **默认 dry-run，工具执行前拦截**：只读工具可跑，写操作先出 diff 预览，外部副作用直接拦住 |
+| 停止 ≠ 撤销已完成的操作 | **执行前后双快照，一键整单回滚**工作区（快照只覆盖文件，不覆盖真实桌面操作） |
+| 跑着跑着成本失控 | **人民币日 / 月预算熔断 + 逐轮费用透明**；未知价目标明「无价目」，不伪装成 ¥0 |
+| 审计只剩最近几条 | **全量运行记录**，每次工具调用、参数、结果、目标评估都可追溯，单条运行可导出 Markdown |
+| 模型自己说「做完了」 | **「做完了」永远由你拍板**：Bot 只能报告进展或标记卡住，确认后目标才归档 |
 
 ---
 
-## 核心能力
+## 🧩 核心能力
+
+<div align="center">
+  <img src="assets/features.svg" alt="dsh-bot 核心能力：定时值守、持续守护、可逆执行、成本可控、长期记忆、可分享配方" width="100%">
+</div>
 
 | 能力 | 说明 |
 |---|---|
 | **Bot 管理** | 创建、编辑、删除；独立工作区、角色、模型、预算与目标 |
-| **目标与节奏** | 一次性 / 常驻守护；每 N 小时、每天、每周或自定义 cron |
+| **目标与节奏** | 一次性 / 常驻守护；每 N 小时、每天、每周或自定义 cron（cadence 只属于常驻守护） |
 | **记忆** | 情景记忆 + 语义事实 / 偏好；支持人工新增、编辑、检索 |
 | **演习与回滚** | dry-run 预演、影响 diff、执行前快照、运行后回滚 |
 | **运行记录** | 分页、按 Bot 筛选、逐轮费用；单条运行可导出 Markdown |
@@ -77,7 +74,69 @@
 
 ---
 
-## v0.4.1 新特性
+## 🚀 三分钟上手
+
+**1. 安装插件** — 在 DSH 插件市场搜索 `dsh-bot`，或命令行安装（见下方 [安装](#安装)），重启 DeepSeek Harness。
+
+**2. 说出需求** — 在聊天框里带上「每过 N 小时 / 每天 / 持续盯着」这类节奏词：
+
+> 「每过 4 小时报告一次我的服务运行状态」
+> 「每天早上 9 点汇总一下 Git 提交」
+> 「持续盯着这个目录，有新文件就整理归档」
+
+**3. 确认接手** — Bot 会复述理解的【目标 + 类型 + 节奏 + 预算】，你确认后它先跑一次**演习**（dry-run，无真实副作用）。
+
+**4. 放行真跑** — 演习没问题后说「真实执行吧」，之后到点自动运行；每次真实执行前后自动打快照。
+
+**5. 看结果** — 侧边栏 **dsh-bot → 运行记录** 查看每轮状态、花费、工具调用与完整报告；待确认的目标在概览里等你拍板。
+
+---
+
+## 🖥️ 界面一览
+
+> 以下为 **v0.4.0 的真实运行截图**（同一套界面延续到 v0.4.1）。顶部宣传图与宣传图里的浮层是概念示意图，方便一眼看懂卖点。
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="assets/panel-overview.webp" alt="dsh-bot 概览：今日花费、Bot 总数、待处理、调度心跳与运行中的 Bot 卡片" width="100%">
+      <br><sub><b>概览</b> — 花费、待处理、调度心跳一眼看清</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="assets/panel-runs.webp" alt="dsh-bot 运行记录：分页列表、成功率、逐轮费用与导出 Markdown" width="100%">
+      <br><sub><b>运行记录</b> — 每轮状态、费用与完整审计，可导出 Markdown</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="assets/panel-settings.webp" alt="dsh-bot 设置：通知、仅异常打扰、免打扰时段、每日简报、侧边栏入口与数据" width="100%">
+      <br><sub><b>设置</b> — 通知策略、每日简报、界面入口与数据管理</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="assets/panel-doctor.webp" alt="dsh-bot 诊断：首跑漏斗与诊断自检" width="100%">
+      <br><sub><b>诊断</b> — 四层自检与首跑漏斗，一键复制诊断文本</sub>
+    </td>
+  </tr>
+</table>
+
+---
+
+## 🏗️ 它是怎么工作的
+
+<div align="center">
+  <img src="assets/architecture.svg" alt="dsh-bot 运行架构：DSH 用户 → 进程内插件（调度器、目标状态机、Routine Runner、策略门、记忆与工具、面板 API）→ 本地存储、独立工作区、模型渠道与实验性电脑操作" width="100%">
+</div>
+
+- **本地优先**：数据落在 `~/.dsh/bot` 与各 Bot 独立工作区，不依赖云端托管；DSH 关闭或休眠时调度停转。
+- **进程内插件**：调度、目标状态机、Routine Runner、策略门都运行在 DSH Host 进程内，模型调用经宿主 LLM 服务。
+- **默认先演习**：策略门在工具执行前拦截——只读可跑、写操作出 diff 预览、外部副作用拦截；只有你显式放行才真实执行。
+- **可回滚的是工作区**：快照只覆盖 Bot 工作区里的文件，不覆盖真实桌面 / 外部应用操作。
+
+想深入实现细节，可读 [技术设计](./docs/DESIGN.md) 与 [宿主契约](./docs/HOST-CONTRACT.md)。
+
+---
+
+## 🆕 v0.4.1 新特性
 
 ### 🖱️ 电脑操作（实验性，仅手动）
 
@@ -88,7 +147,7 @@ Bot 详情新增「电脑操作」卡：开启授权、手动发起、查看状�
 - 运行记录只保存脱敏摘要，不保存截图、键盘输入或密码；
 - **工作区快照不能回滚真实桌面操作**。
 
-> **边界**：目前为实验性手动能力，只支持用户在场发起；不接定时 / 无人值守 / 多 Bot 并行。真机已验证一次只读操作成功；键鼠写入、拒绝、超时、停止四态矩阵仍在补充真机验收。
+> **边界**：实验性手动能力，只支持用户在场发起；不接定时 / 无人值守 / 多 Bot 并行。真机已验证一次只读操作成功；键鼠写入、拒绝、超时、停止四态矩阵仍在补充真机验收。
 
 ### 🔁 运行中模型兜底
 
@@ -102,21 +161,36 @@ Bot 详情新增「电脑操作」卡：开启授权、手动发起、查看状�
 
 ---
 
-## 安装
+## 📦 安装
+
+**从插件市场（推荐）**：DSH 设置 → 插件市场 → 搜索 `dsh-bot` → 安装，重启 DeepSeek Harness。
+
+**从 npm（命令行）**：
 
 ```bash
-# 从插件市场（推荐）：DSH 设置 → 插件市场 搜索 dsh-bot
-# 从 npm
-dsh plugin add dsh-bot
-# 本地开发
-dsh plugin add link:D:/path/to/dsh-bot
+# 把 web 换成你实际使用的 profile 名（如 desktop）
+dsh plugin --profile web add @zifeng1023/dsh-bot
 ```
 
-> **宿主要求**：DSH ≥ 0.2.0。基础加载在 `0.2.1-rc.x`、`0.2.2-rc.x`、`0.3.0-rc.3` 验证；v0.4.1 的电脑操作在 `0.3.0-rc.4` 真机验证（一次只读成功）。更旧的 DSH 版本会把电脑操作显示为不可用。
+**从 GitHub Release 的离线包**：
+
+```bash
+# 下载 Releases 里的 dsh-bot.tgz 后
+dsh plugin --profile web add ./dsh-bot.tgz
+```
+
+**本地开发**：
+
+```bash
+dsh plugin --profile web add link:D:/path/to/dsh-bot
+```
+
+> [!NOTE]
+> **宿主要求**：`engines.dsh` 声明为 `>=0.2.0-0 <0.4.0-0`。基础加载在 `0.2.1-rc.x`、`0.2.2-rc.x`、`0.3.0-rc.3` 验证；v0.4.1 的电脑操作在 `0.3.0-rc.4` 真机验证（一次只读成功），更旧的 DSH 版本会把电脑操作显示为不可用。
 
 ---
 
-## 模型渠道建议
+## 🧠 模型渠道建议
 
 | 渠道 | 状态 | 说明 |
 |---|---|---|
@@ -128,10 +202,10 @@ dsh plugin add link:D:/path/to/dsh-bot
 
 ---
 
-## 诚实边界
+## ⚠️ 诚实边界
 
 - **演习也计费**：dry-run 拦截的是工具执行，模型调用仍会真实计费。
-- **桌面休眠**：DSH 关闭 / 休眠时调度器停转，错过的轮次只补最后一次。
+- **桌面休眠**：DSH 关闭 / 休眠时调度器停转，错过的轮次只补最后一次；不是 24/7 云服务。
 - **单实例假设**：两个 DSH 实例共用同一个 `~/.dsh/bot` 会互相干扰。
 - **通知依赖 GUI**：系统通知由 Web GUI 页面轮询驱动，页面完全关闭时不会响。
 - **未知成本模型**：价格表未覆盖的模型显示「无价目」而不是 ¥0。
@@ -139,28 +213,58 @@ dsh plugin add link:D:/path/to/dsh-bot
 
 ---
 
-## 遇到问题？
+## ❓ 常见问题
 
-1. **打开诊断**：DSH 设置 → Bot → 诊断，点「复制诊断」。
-2. **贴到 issue**：把诊断文本贴到 [GitHub Issues](https://github.com/HAN102300/dsh-bot/issues)，附上你想做什么、面板有没有出现。
-3. **桌面端起不来**：用崩溃对话框的第三个按钮「禁用第三方插件、备份 profile patch 并重启」，进来后按诊断里的「下一步」处理。
+<details>
+<summary><b>dsh-bot 会在我关机后继续运行吗？</b></summary>
+<br>不会。调度器运行在本地 DSH 进程内，DSH 关闭或桌面休眠时停转；它不是一个云端托管服务。
+</details>
 
-常见结论对照：「client 版本 ≠ 当前版本」→ 重装插件；「registeredCount < 期望」→ 看 `registerErrors`；「llmReady=false」→ 检查模型渠道配置。
+<details>
+<summary><b>dry-run 演习会产生费用吗？</b></summary>
+<br>会。演习拦截的是工具执行（写操作只出 diff、外部副作用拦截），但模型调用真实发生，仍按模型计费。
+</details>
+
+<details>
+<summary><b>回滚能撤销电脑操作吗？</b></summary>
+<br>不能。快照与回滚只针对 Bot 的工作区文件，不覆盖真实桌面、外部应用或账号操作。
+</details>
+
+<details>
+<summary><b>为什么面板里某个 Bot 的电脑操作不可用？</b></summary>
+<br>电脑操作需要 DSH 0.3.0-rc.4+ 的受管会话、在 Bot 详情手动开启授权、模型支持截图，且同一时间只有一个 Bot 占用桌面。条件不满足时会显示原因与下一步，不会出现死按钮。
+</details>
+
+<details>
+<summary><b>面板打不开 / 版本不对怎么办？</b></summary>
+<br>打开 DSH 设置 → Bot → 诊断，点「复制诊断」贴到 <a href="https://github.com/HAN102300/dsh-bot/issues">GitHub Issues</a>。常见结论：「client 版本 ≠ 当前版本」→ 重装插件；「registeredCount &lt; 期望」→ 看 <code>registerErrors</code>；「llmReady=false」→ 检查模型渠道配置。桌面端起不来时，用崩溃对话框的第三个按钮「禁用第三方插件、备份 profile patch 并重启」，进来后按诊断里的「下一步」处理。
+</details>
 
 ---
 
-## 文档
+## 📚 文档导航
 
-- [工具清单](./docs/TOOLS.md)（自动生成）
-- [宿主契约](./docs/HOST-CONTRACT.md) — 宿主实际怎么工作，以及踩过的坑
-- [技术设计](./docs/DESIGN.md)
-- [立意与竞品](./docs/POSITIONING.md)
-- [经验教训](./docs/LESSONS.md)
-- [v0.4.1 更新说明](./docs/releases/v0.4.1.md) · [v0.4.0 更新说明](./docs/releases/v0.4.0.md)
-- [发布历史与下载](https://github.com/HAN102300/dsh-bot/releases) · [问题反馈](https://github.com/HAN102300/dsh-bot/issues)
+| 目标 | 入口 |
+|---|---|
+| 第一次使用 | 本页 [三分钟上手](#三分钟上手) |
+| 查有哪些工具 | [工具清单](./docs/TOOLS.md)（自动生成） |
+| 了解它如何工作 | [技术设计](./docs/DESIGN.md) · [宿主契约](./docs/HOST-CONTRACT.md) |
+| 了解为什么这样设计 | [立意与竞品](./docs/POSITIONING.md) · [经验教训](./docs/LESSONS.md) |
+| 查看版本变化 | [v0.4.1](./docs/releases/v0.4.1.md) · [v0.4.0](./docs/releases/v0.4.0.md) · [全部 Releases](https://github.com/HAN102300/dsh-bot/releases) |
+| 参与开发 | [CONTRIBUTING](./CONTRIBUTING.md) · [行为准则](./CODE_OF_CONDUCT.md) |
+| 安全问题 | [SECURITY](./SECURITY.md)（请勿公开贴利用细节） |
+| 获得支持 | [SUPPORT](./SUPPORT.md) · [Discussions](https://github.com/HAN102300/dsh-bot/discussions) · [Issues](https://github.com/HAN102300/dsh-bot/issues) |
 
 ---
 
-## License
+## 🤝 参与贡献
 
-MIT
+欢迎 Issue、讨论与 PR。开发环境为 Node.js 24.22.3+、pnpm 10，`pnpm run verify:all` 需全绿；一个 PR 只做一件事，行为变更请附带测试。详见 [CONTRIBUTING.md](./CONTRIBUTING.md)。
+
+---
+
+## 📄 License
+
+[MIT](./LICENSE) © dsh-bot contributors
+
+<p align="center"><sub>dsh-bot 是 DeepSeek Harness 的第三方社区插件，与深度求索官方无关。</sub></p>

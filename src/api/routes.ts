@@ -1679,9 +1679,23 @@ export function makeBotApiRoutes(
           });
           return;
         }
+        // v0.4.2：单条删除同样要求显式确认；runId 只做精确文件匹配，不拼路径。
+        if (body.confirm !== true) {
+          writeJson(res, 400, {
+            ok: false,
+            code: 'CONFIRM_REQUIRED',
+            message: '删除运行记录不可恢复，必须显式传 confirm: true',
+          });
+          return;
+        }
+        const runId = String(body.runId);
+        if (!/^[A-Za-z0-9_-]{1,120}$/.test(runId)) {
+          writeJson(res, 400, { ok: false, code: 'INVALID_ARGS', message: 'runId 格式不合法' });
+          return;
+        }
         try {
-          const okDel = await service.deleteRun(String(body.botId), String(body.runId));
-          writeJson(res, 200, { ok: true, value: { deleted: okDel } });
+          const okDel = await service.deleteRun(String(body.botId), runId);
+          writeJson(res, 200, { ok: true, value: { deleted: okDel, runId } });
         } catch (e) {
           writeError(res, e);
         }

@@ -174,6 +174,116 @@ function injectStyle() {
   --c-r-md: var(--dsw-radius-md, 8px);
   --c-r-sm: var(--dsw-radius-sm, 6px);
 }
+/* ============================================================
+   v0.4.2 · 运行记录行尾删除入口
+   —— 默认低调（触屏也可见，不靠 hover 才能发现），hover/focus 才强调危险色；
+      与右侧进入详情的箭头保留独立命中区，避免误触。
+      ⚠️ 按钮必须带 .c-row-btn 基类：只写 .c-del 会退化成浏览器默认灰方块。
+   ============================================================ */
+.${NS}-c-rowdel {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-width: 28px; min-height: 28px;
+}
+.${NS}-c-row-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  height: 28px; min-width: 28px; padding: 0 7px;
+  border: 1px solid transparent; border-radius: var(--c-r-sm, 6px);
+  background: transparent; color: var(--c-l2, #475569);
+  font-family: inherit; font-size: 12px; line-height: 18px; font-weight: 500;
+  cursor: pointer; white-space: nowrap;
+  transition: opacity .15s ease, color .15s ease, background .15s ease, border-color .15s ease;
+}
+.${NS}-c-row-btn:hover:not(:disabled) { background: var(--c-hover); color: var(--c-l1); }
+.${NS}-c-row-btn:focus-visible { outline: 2px solid var(--dsw-focus-ring-color, var(--c-brand)); outline-offset: 1px; }
+.${NS}-c-row-btn:disabled { opacity: .5; cursor: not-allowed; }
+.${NS}-c-del { color: var(--c-l3); opacity: .55; }
+.${NS}-c-run:hover .${NS}-c-del,
+.${NS}-c-del:focus-visible {
+  opacity: 1; color: var(--c-err);
+  background: var(--dsw-alias-interactive-bg-hover-danger, color-mix(in srgb, var(--c-err) 12%, transparent));
+}
+/* 行内二次确认的「确认删除」：实色高对比危险按钮，深浅主题同一套（白字 6.5:1）。 */
+.${NS}-c-rowdel .${NS}-c-row-ok {
+  color: #ffffff; background: #b4232c; border-color: transparent; font-weight: 600;
+}
+.${NS}-c-rowdel .${NS}-c-row-ok:hover:not(:disabled) {
+  color: #ffffff; background: #b4232c; filter: brightness(1.08);
+}
+
+/* ============================================================
+   v0.4.2 · 浮层主题色岛（Wallpaper Engine 玻璃模式兼容）
+   —— 宿主玻璃皮肤会重映射 bg-layer 等令牌并混入半透明釉色；portal 到 body 的
+      弹窗若继续读被改写的表面令牌，在部分玻璃配色下会白底+浅字。浮层本应是
+      不透明、自解释的可读表面：这里只在 dsh-bot 弹窗/浮层根节点钉住一套成对的
+      文字/表面/边框/状态/主按钮/焦点/危险操作色，不改宿主或壁纸插件。深浅由 DSH 的
+      body[data-ds-dark-theme] 决定；普通主题与玻璃主题使用同一套色板。 */
+.${NS}-c-scope,
+.${NS}-c-modal,
+.${NS}-c-run-detail,
+.${NS}-c-toast {
+  color-scheme: light;
+  --dsw-alias-bg-layer-1: #eef2f8;
+  --dsw-alias-bg-layer-2: #f4f6fb;
+  --dsw-alias-bg-layer-3: #ffffff;
+  --dsw-alias-border-l1: #d4dce9;
+  --dsw-alias-border-l2: #b6c2d5;
+  --dsw-alias-border-l3: #d4dce9;
+  --dsw-alias-label-primary: #172033;
+  --dsw-alias-label-secondary: #39485f;
+  --dsw-alias-label-tertiary: #56667e;
+  --dsw-alias-label-dimmed: #64748b;
+  --dsw-alias-label-primary-foreground: #ffffff;
+  --dsw-alias-brand-primary: #3b55e6;
+  --dsw-alias-button-primary-fill: #3b55e6;
+  --dsw-alias-button-primary-hover: #3248cc;
+  --dsw-focus-ring-color: #3b55e6;
+  --dsw-alias-state-success-primary: #146c43;
+  --dsw-alias-state-success-tertiary: rgba(20, 108, 67, .13);
+  --dsw-alias-state-warn-primary: #8a5a00;
+  --dsw-alias-state-warn-tertiary: rgba(138, 90, 0, .14);
+  --dsw-alias-state-error-primary: #b4232c;
+  --dsw-alias-interactive-bg-hover: rgba(23, 32, 51, .07);
+  --dsw-alias-interactive-bg-hover-danger: rgba(180, 35, 44, .09);
+  --dsh-bot-danger-bg: #b4232c;
+  --dsh-bot-danger-fg: #ffffff;
+}
+body[data-ds-dark-theme] .${NS}-c-scope,
+body[data-ds-dark-theme] .${NS}-c-modal,
+body[data-ds-dark-theme] .${NS}-c-run-detail,
+body[data-ds-dark-theme] .${NS}-c-toast {
+  color-scheme: dark;
+  --dsw-alias-bg-layer-1: #111826;
+  --dsw-alias-bg-layer-2: #192233;
+  --dsw-alias-bg-layer-3: #202a3d;
+  --dsw-alias-border-l1: #37465e;
+  --dsw-alias-border-l2: #4b5d7a;
+  --dsw-alias-border-l3: #4b5d7a;
+  --dsw-alias-label-primary: #f2f5fb;
+  --dsw-alias-label-secondary: #d0d9e8;
+  --dsw-alias-label-tertiary: #a8b6cd;
+  --dsw-alias-label-dimmed: #94a3bb;
+  --dsw-alias-label-primary-foreground: #101826;
+  --dsw-alias-brand-primary: #8ea2ff;
+  --dsw-alias-button-primary-fill: #8ea2ff;
+  --dsw-alias-button-primary-hover: #a3b4ff;
+  --dsw-focus-ring-color: #8ea2ff;
+  --dsw-alias-state-success-primary: #65d994;
+  --dsw-alias-state-success-tertiary: rgba(101, 217, 148, .16);
+  --dsw-alias-state-warn-primary: #ffd166;
+  --dsw-alias-state-warn-tertiary: rgba(255, 209, 102, .15);
+  --dsw-alias-state-error-primary: #ff8a93;
+  --dsw-alias-interactive-bg-hover: rgba(255, 255, 255, .09);
+  --dsw-alias-interactive-bg-hover-danger: rgba(255, 138, 147, .13);
+  --dsh-bot-danger-bg: #c9343d;
+  --dsh-bot-danger-fg: #ffffff;
+}
+/* 运行详情弹窗本身和其中卡片/页脚均使用实色；保留圆角、阴影和布局不变。 */
+.${NS}-c-run-detail {
+  background: rgba(0, 0, 0, .52);
+  color: var(--dsw-alias-label-primary);
+}
+.${NS}-c-run-detail pre { background: var(--dsw-alias-bg-layer-1) !important; }
+
 /* 只在 .c / .c-vars 上的布局约束（浮层不能继承 100% 高度） */
 .${NS}-c,
 .${NS}-c-vars {

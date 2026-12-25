@@ -49,6 +49,52 @@ describe('v0.4.1 实验性手动 CUA 协调器（fake host）', () => {
     expect(rec.status).toBe('failed'); expect(rec.cua?.status).toBe('failed'); expect(rec.error?.code).toBe('CUA_FAILED'); expect(JSON.stringify(rec)).not.toContain('应用未运行，没有操作');
   }
  });
+ it('进程崩溃后把上次未完成的 CUA 运行补记为 failed(CUA_INTERRUPTED)，不自动重试', async () => {
+  const bot = await service.update((await mkBot()).id, { capabilities: { allowShell: false, allowNetwork: true, allowWriteOutsideWorkspace: false, allowComputerUse: true, allowedTools: ['cua'] } });
+  const deadPid = 999999;
+  await fsp.writeFile(path.join(root, 'cua-active.json'), JSON.stringify({ pid: deadPid, runId: 'run_crashed', botId: bot.id, sessionId: 'session_crashed', startedAt: '2026-12-21T01:00:00.000Z', stage: 'running', heartbeatAt: Date.now() - 10 * 60_000 }), 'utf8');
+  const { ctx } = fakeCtx(async () => ({ reason: 'idle', output: { records: [] } }));
+  const c = new CuaCoordinator({ ctx, service, newId: (p) => p + '_rec' });
+  const st = await c.status(bot.id); expect(st.code).toBe('READY');
+  const rec = await waitRun(bot.id, 'run_crashed');
+  expect(rec.status).toBe('failed'); expect(rec.error?.code).toBe('CUA_INTERRUPTED'); expect(rec.cua?.status).toBe('failed'); expect(rec.cua?.redacted).toBe(true);
+  expect(JSON.stringify(rec)).toContain('不会自动重试');
+  await expect(fsp.stat(path.join(root, 'cua-active.json'))).rejects.toThrow();
+ });
+ it('start 前先补记上一进程遗留的中断 run，再写新的活跃标记（不覆盖丢失）', async () => {
+  const bot = await service.update((await mkBot()).id, { capabilities: { allowShell: false, allowNetwork: true, allowWriteOutsideWorkspace: false, allowComputerUse: true, allowedTools: ['cua'] } });
+  await fsp.writeFile(path.join(root, 'cua-active.json'), JSON.stringify({ pid: 999998, runId: 'run_prev_crashed', botId: bot.id, sessionId: 'session_prev', startedAt: '2026-12-21T01:00:00.000Z', stage: 'running', heartbeatAt: Date.now() - 10 * 60_000 }), 'utf8');
+  const { ctx } = fakeCtx(async () => ({ reason: 'idle', output: { records: [{ type: 'assistant/message', text: 'CUA_RESULT: DONE' }] } }));
+  const c = new CuaCoordinator({ ctx, service, newId: (p) => p + '_next' });
+  // 不先调用 status()：直接 start() 也要补记旧 run
+  const s = await c.start(bot.id, '新任务'); expect(s.ok).toBe(true);
+  const old = await waitRun(bot.id, 'run_prev_crashed');
+  expect(old.status).toBe('failed'); expect(old.error?.code).toBe('CUA_INTERRUPTED');
+  const act = JSON.parse(await fsp.readFile(path.join(root, 'cua-active.json'), 'utf8'));
+  expect(act.runId).toBe(s.runId); expect(act.runId).not.toBe('run_prev_crashed');
+  await c.focusReady(s.runId!, 's1'); await waitRun(bot.id, s.runId!);
+ });
+ it('已有终态记录时恢复只清理活跃标记，不把成功记录覆盖成中断失败', async () => {
+  const bot = await service.update((await mkBot()).id, { capabilities: { allowShell: false, allowNetwork: true, allowWriteOutsideWorkspace: false, allowComputerUse: true, allowedTools: ['cua'] } });
+  await service.saveRun({ id: 'run_done_ok', botId: bot.id, trigger: 'manual', startedAt: '2026-12-21T01:00:00.000Z', endedAt: '2026-12-21T01:00:09.000Z', dryRun: false, status: 'success', steps: [], usage: { inputTokens: 1, outputTokens: 1, cacheHitTokens: 0, cacheMissTokens: 0, reasoningTokens: 0 } } as any);
+  await fsp.writeFile(path.join(root, 'cua-active.json'), JSON.stringify({ pid: 999997, runId: 'run_done_ok', botId: bot.id, sessionId: 's_done', startedAt: '2026-12-21T01:00:00.000Z', stage: 'completed', heartbeatAt: Date.now() - 10 * 60_000 }), 'utf8');
+  const { ctx } = fakeCtx(async () => ({ reason: 'idle', output: { records: [] } }));
+  const c = new CuaCoordinator({ ctx, service, newId: (p) => p + '_x' });
+  const st = await c.status(bot.id); expect(st.code).toBe('READY');
+  const rec = await service.getRun(bot.id, 'run_done_ok');
+  expect(rec.status).toBe('success'); expect(rec.error).toBeUndefined();
+  await expect(fsp.stat(path.join(root, 'cua-active.json'))).rejects.toThrow();
+ });
+ it('正常完成后删除活跃标记，重启不会把它误记为中断', async () => {
+  const bot = await service.update((await mkBot()).id, { capabilities: { allowShell: false, allowNetwork: true, allowWriteOutsideWorkspace: false, allowComputerUse: true, allowedTools: ['cua'] } });
+  const { ctx } = fakeCtx(async () => ({ reason: 'idle', output: { records: [{ type: 'assistant/message', text: 'CUA_RESULT: DONE' }] } }));
+  const c = new CuaCoordinator({ ctx, service, newId: (p) => p + '_ok' });
+  const s = await c.start(bot.id); await c.focusReady(s.runId!, 's1'); await waitRun(bot.id, s.runId!);
+  await new Promise((r) => setTimeout(r, 30));
+  await expect(fsp.stat(path.join(root, 'cua-active.json'))).rejects.toThrow();
+  const c2 = new CuaCoordinator({ ctx, service, newId: (p) => p + '_ok2' }); await c2.status(bot.id);
+  const rec = await service.getRun(bot.id, s.runId!); expect(rec.status).toBe('success'); expect(rec.error).toBeUndefined();
+ });
  it('stop 取消宿主会话、清队列、等待释放并记为 aborted/stopped', async () => {
   const bot = await service.update((await mkBot()).id, { capabilities: { allowShell: false, allowNetwork: true, allowWriteOutsideWorkspace: false, allowComputerUse: true, allowedTools: ['cua'] } });
   const waitImpl = (o: any, signal: AbortSignal) => new Promise((_, reject) => { signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' }))); });

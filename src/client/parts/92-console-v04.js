@@ -773,7 +773,7 @@
           },
             h('div', {
               role: 'dialog', 'aria-modal': 'true', 'aria-label': '导入配方',
-              style: { width: 'min(820px, 94vw)', maxHeight: '88vh', overflow: 'auto', background: 'var(--dsw-alias-bg-layer-2)', border: '1px solid var(--c-stroke)', borderRadius: 'var(--c-r-lg)', boxShadow: 'var(--dsw-shadow-lv3, none)', color: 'var(--c-l1)', fontFamily: 'var(--dsw-font-family)' },
+              style: { ...overlayThemeVars(), width: 'min(820px, 94vw)', maxHeight: '88vh', overflow: 'auto', background: 'var(--dsw-alias-bg-layer-2)', border: '1px solid var(--c-stroke)', borderRadius: 'var(--c-r-lg)', boxShadow: 'var(--dsw-shadow-lv3, none)', color: 'var(--c-l1)', fontFamily: 'var(--dsw-font-family)' },
             },
               h('div', { style: { display: 'flex', alignItems: 'center', gap: 10, padding: '18px 22px 14px', borderBottom: '1px solid var(--c-stroke)' } },
                 h('span', { style: { fontSize: 19, fontWeight: 600, lineHeight: '26px' } }, '导入配方'),
@@ -1023,7 +1023,7 @@
           },
             h('div', {
               role: 'dialog', 'aria-modal': 'true', 'aria-label': prefill.name ? '用配方新建 Bot' : '新建 Bot',
-              style: { width: 'min(780px, 96vw)', maxHeight: 'min(86vh, 820px)', display: 'flex', flexDirection: 'column', background: 'var(--dsw-alias-bg-layer-2)', border: '1px solid var(--dsw-alias-border-l2)', borderRadius: 14, boxShadow: 'var(--dsw-shadow-lv3, none)', overflow: 'hidden', color: 'var(--dsw-alias-label-primary)', fontFamily: 'var(--dsw-font-family)', textAlign: 'left' },
+              style: { ...overlayThemeVars(), width: 'min(780px, 96vw)', maxHeight: 'min(86vh, 820px)', display: 'flex', flexDirection: 'column', background: 'var(--dsw-alias-bg-layer-2)', border: '1px solid var(--dsw-alias-border-l2)', borderRadius: 14, boxShadow: 'var(--dsw-shadow-lv3, none)', overflow: 'hidden', color: 'var(--dsw-alias-label-primary)', fontFamily: 'var(--dsw-font-family)', textAlign: 'left' },
             },
               h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, padding: '14px 18px', borderBottom: '1px solid var(--dsw-alias-border-l1)', flex: 'none' } },
                 h('span', { style: { fontSize: 16, lineHeight: '23px', fontWeight: 600 } }, prefill.name ? '用「' + prefill.name + '」开始' : '新建 Bot'),

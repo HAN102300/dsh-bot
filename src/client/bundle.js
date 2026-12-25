@@ -532,6 +532,116 @@ function injectStyle() {
   --c-r-md: var(--dsw-radius-md, 8px);
   --c-r-sm: var(--dsw-radius-sm, 6px);
 }
+/* ============================================================
+   v0.4.2 · 运行记录行尾删除入口
+   —— 默认低调（触屏也可见，不靠 hover 才能发现），hover/focus 才强调危险色；
+      与右侧进入详情的箭头保留独立命中区，避免误触。
+      ⚠️ 按钮必须带 .c-row-btn 基类：只写 .c-del 会退化成浏览器默认灰方块。
+   ============================================================ */
+.${NS}-c-rowdel {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-width: 28px; min-height: 28px;
+}
+.${NS}-c-row-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  height: 28px; min-width: 28px; padding: 0 7px;
+  border: 1px solid transparent; border-radius: var(--c-r-sm, 6px);
+  background: transparent; color: var(--c-l2, #475569);
+  font-family: inherit; font-size: 12px; line-height: 18px; font-weight: 500;
+  cursor: pointer; white-space: nowrap;
+  transition: opacity .15s ease, color .15s ease, background .15s ease, border-color .15s ease;
+}
+.${NS}-c-row-btn:hover:not(:disabled) { background: var(--c-hover); color: var(--c-l1); }
+.${NS}-c-row-btn:focus-visible { outline: 2px solid var(--dsw-focus-ring-color, var(--c-brand)); outline-offset: 1px; }
+.${NS}-c-row-btn:disabled { opacity: .5; cursor: not-allowed; }
+.${NS}-c-del { color: var(--c-l3); opacity: .55; }
+.${NS}-c-run:hover .${NS}-c-del,
+.${NS}-c-del:focus-visible {
+  opacity: 1; color: var(--c-err);
+  background: var(--dsw-alias-interactive-bg-hover-danger, color-mix(in srgb, var(--c-err) 12%, transparent));
+}
+/* 行内二次确认的「确认删除」：实色高对比危险按钮，深浅主题同一套（白字 6.5:1）。 */
+.${NS}-c-rowdel .${NS}-c-row-ok {
+  color: #ffffff; background: #b4232c; border-color: transparent; font-weight: 600;
+}
+.${NS}-c-rowdel .${NS}-c-row-ok:hover:not(:disabled) {
+  color: #ffffff; background: #b4232c; filter: brightness(1.08);
+}
+
+/* ============================================================
+   v0.4.2 · 浮层主题色岛（Wallpaper Engine 玻璃模式兼容）
+   —— 宿主玻璃皮肤会重映射 bg-layer 等令牌并混入半透明釉色；portal 到 body 的
+      弹窗若继续读被改写的表面令牌，在部分玻璃配色下会白底+浅字。浮层本应是
+      不透明、自解释的可读表面：这里只在 dsh-bot 弹窗/浮层根节点钉住一套成对的
+      文字/表面/边框/状态/主按钮/焦点/危险操作色，不改宿主或壁纸插件。深浅由 DSH 的
+      body[data-ds-dark-theme] 决定；普通主题与玻璃主题使用同一套色板。 */
+.${NS}-c-scope,
+.${NS}-c-modal,
+.${NS}-c-run-detail,
+.${NS}-c-toast {
+  color-scheme: light;
+  --dsw-alias-bg-layer-1: #eef2f8;
+  --dsw-alias-bg-layer-2: #f4f6fb;
+  --dsw-alias-bg-layer-3: #ffffff;
+  --dsw-alias-border-l1: #d4dce9;
+  --dsw-alias-border-l2: #b6c2d5;
+  --dsw-alias-border-l3: #d4dce9;
+  --dsw-alias-label-primary: #172033;
+  --dsw-alias-label-secondary: #39485f;
+  --dsw-alias-label-tertiary: #56667e;
+  --dsw-alias-label-dimmed: #64748b;
+  --dsw-alias-label-primary-foreground: #ffffff;
+  --dsw-alias-brand-primary: #3b55e6;
+  --dsw-alias-button-primary-fill: #3b55e6;
+  --dsw-alias-button-primary-hover: #3248cc;
+  --dsw-focus-ring-color: #3b55e6;
+  --dsw-alias-state-success-primary: #146c43;
+  --dsw-alias-state-success-tertiary: rgba(20, 108, 67, .13);
+  --dsw-alias-state-warn-primary: #8a5a00;
+  --dsw-alias-state-warn-tertiary: rgba(138, 90, 0, .14);
+  --dsw-alias-state-error-primary: #b4232c;
+  --dsw-alias-interactive-bg-hover: rgba(23, 32, 51, .07);
+  --dsw-alias-interactive-bg-hover-danger: rgba(180, 35, 44, .09);
+  --dsh-bot-danger-bg: #b4232c;
+  --dsh-bot-danger-fg: #ffffff;
+}
+body[data-ds-dark-theme] .${NS}-c-scope,
+body[data-ds-dark-theme] .${NS}-c-modal,
+body[data-ds-dark-theme] .${NS}-c-run-detail,
+body[data-ds-dark-theme] .${NS}-c-toast {
+  color-scheme: dark;
+  --dsw-alias-bg-layer-1: #111826;
+  --dsw-alias-bg-layer-2: #192233;
+  --dsw-alias-bg-layer-3: #202a3d;
+  --dsw-alias-border-l1: #37465e;
+  --dsw-alias-border-l2: #4b5d7a;
+  --dsw-alias-border-l3: #4b5d7a;
+  --dsw-alias-label-primary: #f2f5fb;
+  --dsw-alias-label-secondary: #d0d9e8;
+  --dsw-alias-label-tertiary: #a8b6cd;
+  --dsw-alias-label-dimmed: #94a3bb;
+  --dsw-alias-label-primary-foreground: #101826;
+  --dsw-alias-brand-primary: #8ea2ff;
+  --dsw-alias-button-primary-fill: #8ea2ff;
+  --dsw-alias-button-primary-hover: #a3b4ff;
+  --dsw-focus-ring-color: #8ea2ff;
+  --dsw-alias-state-success-primary: #65d994;
+  --dsw-alias-state-success-tertiary: rgba(101, 217, 148, .16);
+  --dsw-alias-state-warn-primary: #ffd166;
+  --dsw-alias-state-warn-tertiary: rgba(255, 209, 102, .15);
+  --dsw-alias-state-error-primary: #ff8a93;
+  --dsw-alias-interactive-bg-hover: rgba(255, 255, 255, .09);
+  --dsw-alias-interactive-bg-hover-danger: rgba(255, 138, 147, .13);
+  --dsh-bot-danger-bg: #c9343d;
+  --dsh-bot-danger-fg: #ffffff;
+}
+/* 运行详情弹窗本身和其中卡片/页脚均使用实色；保留圆角、阴影和布局不变。 */
+.${NS}-c-run-detail {
+  background: rgba(0, 0, 0, .52);
+  color: var(--dsw-alias-label-primary);
+}
+.${NS}-c-run-detail pre { background: var(--dsw-alias-bg-layer-1) !important; }
+
 /* 只在 .c / .c-vars 上的布局约束（浮层不能继承 100% 高度） */
 .${NS}-c,
 .${NS}-c-vars {
@@ -2272,13 +2382,66 @@ window.__ModuleLoader__.load({
 
 
 
+        // v0.4.2 Glass 修复（强化）：运行详情是 body portal，不能只靠样式表类。
+        // 每次打开时按 DSH 的根主题属性选定实色色板，以内联 CSS 自定义属性钉在弹窗根上；
+        // 内联优先级高于玻璃插件通过 body 继承/重映射的令牌，子组件/Badge 都可直接读取。
+        // ⚠️ 必须与 30-style.js 的「浮层主题色岛」保持同一套值：CSS 供 toast/无角色浮层兜底，
+        //    这里的内联变量优先级更高，负责穿透玻璃皮肤对内层 role=dialog 的重声明。
+        //    除文字/表面/边框/状态色外，还包括主按钮前景、品牌色、焦点环与危险操作底色。
+        const RUN_DETAIL_THEME_LIGHT = {
+          '--dsw-alias-bg-layer-1': '#eef2f8', '--dsw-alias-bg-layer-2': '#f4f6fb', '--dsw-alias-bg-layer-3': '#ffffff',
+          '--dsw-alias-border-l1': '#d4dce9', '--dsw-alias-border-l2': '#b6c2d5', '--dsw-alias-border-l3': '#d4dce9',
+          '--dsw-alias-label-primary': '#172033', '--dsw-alias-label-secondary': '#39485f', '--dsw-alias-label-tertiary': '#56667e', '--dsw-alias-label-dimmed': '#64748b',
+          '--dsw-alias-label-primary-foreground': '#ffffff',
+          '--dsw-alias-brand-primary': '#3b55e6', '--dsw-alias-button-primary-fill': '#3b55e6', '--dsw-alias-button-primary-hover': '#3248cc', '--dsw-focus-ring-color': '#3b55e6',
+          '--dsw-alias-state-success-primary': '#146c43', '--dsw-alias-state-success-tertiary': 'rgba(20,108,67,.13)',
+          '--dsw-alias-state-warn-primary': '#8a5a00', '--dsw-alias-state-warn-tertiary': 'rgba(138,90,0,.14)',
+          '--dsw-alias-state-error-primary': '#b4232c',
+          '--dsw-alias-interactive-bg-hover': 'rgba(23,32,51,.07)', '--dsw-alias-interactive-bg-hover-danger': 'rgba(180,35,44,.09)',
+          '--dsh-bot-danger-bg': '#b4232c', '--dsh-bot-danger-fg': '#ffffff',
+        };
+        const RUN_DETAIL_THEME_DARK = {
+          '--dsw-alias-bg-layer-1': '#111826', '--dsw-alias-bg-layer-2': '#192233', '--dsw-alias-bg-layer-3': '#202a3d',
+          '--dsw-alias-border-l1': '#37465e', '--dsw-alias-border-l2': '#4b5d7a', '--dsw-alias-border-l3': '#4b5d7a',
+          '--dsw-alias-label-primary': '#f2f5fb', '--dsw-alias-label-secondary': '#d0d9e8', '--dsw-alias-label-tertiary': '#a8b6cd', '--dsw-alias-label-dimmed': '#94a3bb',
+          '--dsw-alias-label-primary-foreground': '#101826',
+          '--dsw-alias-brand-primary': '#8ea2ff', '--dsw-alias-button-primary-fill': '#8ea2ff', '--dsw-alias-button-primary-hover': '#a3b4ff', '--dsw-focus-ring-color': '#8ea2ff',
+          '--dsw-alias-state-success-primary': '#65d994', '--dsw-alias-state-success-tertiary': 'rgba(101,217,148,.16)',
+          '--dsw-alias-state-warn-primary': '#ffd166', '--dsw-alias-state-warn-tertiary': 'rgba(255,209,102,.15)',
+          '--dsw-alias-state-error-primary': '#ff8a93',
+          '--dsw-alias-interactive-bg-hover': 'rgba(255,255,255,.09)', '--dsw-alias-interactive-bg-hover-danger': 'rgba(255,138,147,.13)',
+          '--dsh-bot-danger-bg': '#c9343d', '--dsh-bot-danger-fg': '#ffffff',
+        };
+        function overlayThemeVars() {
+          let dark = false;
+          try { dark = document.body.hasAttribute('data-ds-dark-theme') || document.documentElement.hasAttribute('data-ds-dark-theme'); } catch { /* default light */ }
+          return dark ? RUN_DETAIL_THEME_DARK : RUN_DETAIL_THEME_LIGHT;
+        }
+
         /** 单轮运行详情弹窗 */
         // ============================================================
         // v0.4.0 · 运行详情（v040-fusion 融合布局）
         //   顶部状态行 + 4 个统计块 + 产出 + 可展开工具步骤 + 目标评估。
         //   任何入口（运行历史 / 简报 / 详情页最近运行）共用同一弹窗。
         // ============================================================
-        function RunDetailModal({ run, onClose }) {
+        function RunDetailModal({ run, onClose, onDelete }) {
+          const [confirmDel, setConfirmDel] = React.useState(false);
+          const [deleting, setDeleting] = React.useState(false);
+          const [delErr, setDelErr] = React.useState('');
+          // v0.4.2：确认态默认焦点放在「取消」（更安全）；Esc 先取消确认，再按一次才关闭弹窗。
+          const cancelRef = React.useRef(null);
+          const confirmRef = React.useRef(false);
+          confirmRef.current = confirmDel;
+          React.useEffect(() => {
+            const onKey = (e) => {
+              if (e.key !== 'Escape') return;
+              if (confirmRef.current) { setConfirmDel(false); setDelErr(''); } else { onClose(); }
+            };
+            document.addEventListener('keydown', onKey);
+            return () => document.removeEventListener('keydown', onKey);
+          }, [onClose]);
+          React.useEffect(() => { if (confirmDel) { try { cancelRef.current?.focus(); } catch { /* ignore */ } } }, [confirmDel]);
+          const cancelConfirm = () => { if (deleting) return; setConfirmDel(false); setDelErr(''); };
           const u = run.usage ?? {};
           const tokenRows = [
             ['输入', u.inputTokens],
@@ -2424,8 +2587,10 @@ window.__ModuleLoader__.load({
           return h(
             'div',
             {
-              onClick: onClose,
+              onClick: (e) => { if (e.target !== e.currentTarget) return; if (confirmRef.current) cancelConfirm(); else onClose(); },
+              className: NS + '-c-run-detail',
               style: {
+                ...overlayThemeVars(),
                 position: 'fixed', inset: 0, zIndex: 10000,
                 background: 'rgba(0,0,0,.45)',
                 display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -2439,6 +2604,7 @@ window.__ModuleLoader__.load({
                 role: 'dialog',
                 'aria-modal': 'true',
                 style: {
+                  ...overlayThemeVars(),
                   width: 'min(900px, 100%)', maxHeight: '88vh', display: 'flex', flexDirection: 'column',
                   background: BG_L3, borderRadius: R_LG, boxShadow: SHADOW, overflow: 'hidden',
                 },
@@ -2537,19 +2703,64 @@ window.__ModuleLoader__.load({
                 )),
               ),
               // 底部
+              // v0.4.2：确认态不再挤在单行 flex 里。页脚分两行：第一行操作（导出 / 删除 / 关闭），
+              // 第二行仅在确认态出现，放完整说明 + 取消（默认焦点）+ 实色危险「确认删除」。
               h(
                 'div',
-                { style: { display: 'flex', alignItems: 'center', gap: 8, padding: '10px 16px', borderTop: `1px solid ${BORDER_L1}`, flex: 'none', background: BG_L2 || BG_L3 } },
+                { style: { display: 'flex', flexDirection: 'column', gap: 10, padding: '10px 16px 12px', borderTop: `1px solid ${BORDER_L1}`, flex: 'none', background: BG_L2 || BG_L3 } },
+                h(
+                'div',
+                { style: { display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', rowGap: 8 } },
                 h('button', {
                   type: 'button', onClick: exportMd,
-                  style: { display: 'inline-flex', alignItems: 'center', gap: 6, height: 28, padding: '0 10px', borderRadius: R_SM, border: `1px solid ${BORDER_L2}`, background: 'transparent', color: LABEL_1, cursor: 'pointer', fontSize: 12, fontFamily: FONT },
+                  style: { display: 'inline-flex', alignItems: 'center', gap: 6, height: 28, padding: '0 10px', borderRadius: R_SM, border: `1px solid ${BORDER_L2}`, background: 'transparent', color: LABEL_1, cursor: 'pointer', fontSize: 12, fontFamily: FONT, flexShrink: 0 },
                 }, '导出这条 .md'),
-                h('span', { style: { fontSize: 10, color: LABEL_3 } }, '含全文输出、工具调用、演习预览与目标评估'),
-                h('span', { style: { flex: 1 } }),
+                h('span', { style: { fontSize: 10, color: LABEL_3, flex: '0 1 auto', minWidth: 0, lineHeight: '16px' } }, '含全文输出、工具调用、演习预览与目标评估'),
+                onDelete && !confirmDel
+                  ? h('button', {
+                      type: 'button',
+                      onClick: () => { setConfirmDel(true); setDelErr(''); },
+                      style: { display: 'inline-flex', alignItems: 'center', height: 28, padding: '0 8px', borderRadius: R_SM, border: 'none', background: 'transparent', color: ERR, cursor: 'pointer', fontSize: 12, fontFamily: FONT, flexShrink: 0, whiteSpace: 'nowrap' },
+                      'aria-label': '删除这条运行记录',
+                    }, '删除这条记录')
+                  : null,
+                h('span', { style: { flex: '1 1 auto' } }),
                 h('button', {
                   type: 'button', onClick: onClose,
-                  style: { height: 28, padding: '0 12px', borderRadius: R_SM, border: 'none', background: BRAND, color: LABEL_FG, cursor: 'pointer', fontSize: 12, fontWeight: 500, fontFamily: FONT },
+                  style: { height: 28, padding: '0 12px', borderRadius: R_SM, border: 'none', background: 'var(--dsw-alias-button-primary-fill, ' + BRAND + ')', color: 'var(--dsw-alias-label-primary-foreground, #fff)', cursor: 'pointer', fontSize: 12, fontWeight: 600, fontFamily: FONT, flexShrink: 0, whiteSpace: 'nowrap' },
                 }, '关闭'),
+                ),
+                confirmDel
+                  ? h(
+                      'div',
+                      { role: 'alertdialog', 'aria-label': '确认删除运行记录', style: { display: 'flex', flexDirection: 'column', gap: 8, padding: '10px 12px', borderRadius: R_SM, border: `1px solid color-mix(in srgb, ${ERR} 38%, transparent)`, background: 'color-mix(in srgb, ' + ERR + ' 8%, transparent)' } },
+                      h('div', { style: { fontSize: 12, fontWeight: 600, color: LABEL_1, lineHeight: '18px' } }, '删除这条运行记录？'),
+                      h('div', { style: { fontSize: 11, lineHeight: '17px', color: LABEL_2 } }, '只删除历史记录，不可恢复；不会撤销工作区快照、记忆、目标进度或电脑操作；该条不再计入今日 / 本月已记录花费与简报统计（供应商账单不变）。'),
+                      h(
+                        'div',
+                        { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' } },
+                        delErr ? h('span', { style: { fontSize: 11, color: ERR, flex: '1 1 160px', lineHeight: '16px' } }, '删除失败：' + delErr + '（记录仍在，可重试）') : h('span', { style: { flex: '1 1 auto' } }),
+                        h('button', {
+                          type: 'button', ref: cancelRef, disabled: deleting, onClick: cancelConfirm,
+                          style: { height: 28, padding: '0 12px', borderRadius: R_SM, border: `1px solid ${BORDER_L2}`, background: 'var(--dsw-alias-bg-layer-3, #fff)', color: LABEL_1, cursor: deleting ? 'not-allowed' : 'pointer', fontSize: 12, fontFamily: FONT, flexShrink: 0, whiteSpace: 'nowrap' },
+                        }, '取消'),
+                        h('button', {
+                          type: 'button', disabled: deleting,
+                          onClick: async () => {
+                            setDelErr(''); setDeleting(true);
+                            try {
+                              const res = await onDelete(run);
+                              if (res && res.error) { setDelErr(String(res.error)); return; }
+                              onClose();
+                            } catch (e) { setDelErr(String(e?.message ?? e)); }
+                            finally { setDeleting(false); }
+                          },
+                          style: { height: 28, padding: '0 12px', borderRadius: R_SM, border: '1px solid transparent', background: 'var(--dsh-bot-danger-bg, #b4232c)', color: 'var(--dsh-bot-danger-fg, #ffffff)', cursor: deleting ? 'not-allowed' : 'pointer', fontSize: 12, fontWeight: 600, opacity: deleting ? .65 : 1, fontFamily: FONT, flexShrink: 0, whiteSpace: 'nowrap' },
+                          'aria-label': '确认删除这条运行记录',
+                        }, deleting ? '删除中…' : '确认删除'),
+                      ),
+                    )
+                  : null,
               ),
             ),
           );
@@ -3983,7 +4194,7 @@ window.__ModuleLoader__.load({
               },
               h(
                 'div',
-                { className: NS + '-c-mm ' + NS + '-c-scope' },
+                { className: NS + '-c-mm ' + NS + '-c-scope', style: { ...overlayThemeVars() } },
                 h(
                   'div',
                   { className: NS + '-c-mm-head' },
@@ -4905,7 +5116,7 @@ window.__ModuleLoader__.load({
           }, [onClose]);
           return portal(
             h('div', { className: NS + '-c-mm-back', onClick: (e) => { if (e.target === e.currentTarget) onClose(); } },
-              h('div', { className: NS + '-c-mm ' + NS + '-c-scope', role: 'dialog', 'aria-modal': 'true', 'aria-label': '快照列表' },
+              h('div', { className: NS + '-c-mm ' + NS + '-c-scope', style: { ...overlayThemeVars() }, role: 'dialog', 'aria-modal': 'true', 'aria-label': '快照列表' },
                 h('div', { className: NS + '-c-mm-head' },
                   h('span', { className: 't' }, '快照'),
                   h('span', { className: 'c num' }, list.length + ' 个 · 保留最近 10 个'),
@@ -5093,8 +5304,11 @@ window.__ModuleLoader__.load({
         }
 
         // ---------- 运行记录 tab ----------
-        function ConsoleRuns({ bots, busy, onOpenRun, day, onClearDay }) {
+        function ConsoleRuns({ bots, busy, onOpenRun, day, onClearDay, onDeleted }) {
           const [runs, setRuns] = React.useState(null);
+          const [confirmDelId, setConfirmDelId] = React.useState('');
+          const [deletingId, setDeletingId] = React.useState('');
+          const [delErr, setDelErr] = React.useState('');
           const [health, setHealth] = React.useState(null);
           const [filter, setFilter] = React.useState('all');
           const [page, setPage] = React.useState(1);
@@ -5182,6 +5396,7 @@ window.__ModuleLoader__.load({
               'div',
               { className: NS + '-c-card-body tight' },
               err ? h('div', { style: { fontSize: 12, color: 'var(--dsw-alias-state-error-primary)' } }, err) : null,
+              delErr ? h('div', { style: { fontSize: 12, color: 'var(--dsw-alias-state-error-primary)' } }, '删除失败：' + delErr + '（记录仍在，可重试）') : null,
               !runs
                 ? h('div', { className: NS + '-c-empty' }, h('p', null, '正在读取运行记录…'))
                 : list.length === 0
@@ -5192,7 +5407,7 @@ window.__ModuleLoader__.load({
                         {
                           key: r.id,
                           className: NS + '-c-run',
-                          style: { cursor: 'pointer', gridTemplateColumns: '6px 40px minmax(0,1fr) auto auto auto 12px' },
+                          style: { cursor: 'pointer', gridTemplateColumns: '6px 40px minmax(0,1fr) auto auto auto auto 12px' },
                           onClick: () => onOpenRun(r),
                         },
                         h('span', {
@@ -5205,6 +5420,49 @@ window.__ModuleLoader__.load({
                         h('span', { style: { color: 'var(--dsw-alias-label-secondary)' } }, r.botName),
                         h('span', { className: 'cs num' }, fmtCost(r.usage)),
                         h('span', { className: 'id' }, '#' + String(r.id).slice(0, 8)),
+                        h(
+                          'span',
+                          { className: NS + '-c-rowdel', onClick: (e) => e.stopPropagation() },
+                          confirmDelId === r.id
+                            ? [
+                                h('button', {
+                                  key: 'ok', type: 'button', className: NS + '-c-row-btn ' + NS + '-c-row-ok',
+                                  disabled: deletingId === r.id,
+                                  'aria-label': '确认删除运行记录 #' + r.id,
+                                  onClick: async () => {
+                                    setDeletingId(r.id); setDelErr('');
+                                    try {
+                                      const j = await cpost('/runs/delete', { botId: r.botId, runId: r.id, confirm: true });
+                                      if (!j?.ok) throw new Error(j?.message || '删除失败');
+                                      setConfirmDelId('');
+                                      if (j.value?.deleted === false) {
+                                        // 已被别处删掉：同样刷新，但不重复提示失败
+                                        await load(page);
+                                        if (onDeleted) onDeleted(r);
+                                        return;
+                                      }
+                                      const nextPage = list.length - 1 === 0 && safe > 1 ? safe - 1 : safe;
+                                      if (nextPage !== page) setPage(nextPage); else await load(page);
+                                      if (onDeleted) onDeleted(r);
+                                    } catch (e) { setDelErr(String(e?.message ?? e)); }
+                                    finally { setDeletingId(''); }
+                                  },
+                                }, deletingId === r.id ? '删除中…' : '确认删除'),
+                                h('button', {
+                                  key: 'cancel', type: 'button', className: NS + '-c-row-btn',
+                                  disabled: deletingId === r.id,
+                                  onClick: () => { setConfirmDelId(''); setDelErr(''); },
+                                }, '取消'),
+                              ]
+                            : h('button', {
+                                type: 'button',
+                                className: NS + '-c-row-btn ' + NS + '-c-del',
+                                title: '删除这条运行记录',
+                                'aria-label': '删除运行记录 #' + r.id,
+                                onClick: () => { setConfirmDelId(r.id); setDelErr(''); },
+                              }, h('svg', { width: 14, height: 14, viewBox: '0 0 24 24', fill: 'none', 'aria-hidden': 'true' },
+                                  h('path', { d: 'M4 7h16M9 7V5h6v2M7 7l1 13h8l1-13M10 11v6M14 11v6', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round', strokeLinejoin: 'round' }))),
+                        ),
                         h('span', { className: 'cv' }, h(IconChevron, { size: 12 })),
                       ),
                     ),
@@ -5800,7 +6058,7 @@ window.__ModuleLoader__.load({
                   ),
                   runsTab === 'brief'
                     ? h(DailyBrief, { day: runsDay, onViewDay: (d) => { setRunsDay(d); setRunsTab('history'); } })
-                    : h(ConsoleRuns, { bots, busy, onOpenRun: setOpenRun, day: runsDay, onClearDay: () => setRunsDay('') }),
+                    : h(ConsoleRuns, { bots, busy, onOpenRun: setOpenRun, day: runsDay, onClearDay: () => setRunsDay(''), onDeleted: () => { void refresh(); if (sel) void loadDetail(sel); } }),
                 )
               : tab === 'settings'
                 ? h(ConsoleSettings, { bots, busy })
@@ -5911,7 +6169,7 @@ window.__ModuleLoader__.load({
                     },
                     h(
                       'div',
-                      { className: NS + '-c-modal-card' },
+                      { className: NS + '-c-modal-card', style: { ...overlayThemeVars() } },
                       h(FormPanel, {
                         form,
                         busy,
@@ -5928,7 +6186,22 @@ window.__ModuleLoader__.load({
                   )
                 : null,
             openRun
-              ? h(RunDetailModal, { run: openRun, onClose: () => setOpenRun(null) })
+              ? h(RunDetailModal, {
+                  run: openRun,
+                  onClose: () => setOpenRun(null),
+                  onDelete: async (run) => {
+                    const botId = run?.botId || openRun?.botId || sel;
+                    try {
+                      const j = await cpost('/runs/delete', { botId, runId: run.id, confirm: true });
+                      if (!j?.ok) return { error: j?.message || '删除失败' };
+                      if (j.value?.deleted === false) setNotice('该记录已不存在，已刷新');
+                      else setNotice('已删除运行记录 #' + run.id);
+                      await refresh();
+                      if (sel) await loadDetail(sel);
+                      return {};
+                    } catch (e) { return { error: String(e?.message ?? e) }; }
+                  },
+                })
               : null,
           );
         }
@@ -6860,7 +7133,7 @@ window.__ModuleLoader__.load({
           },
             h('div', {
               role: 'dialog', 'aria-modal': 'true', 'aria-label': '导入配方',
-              style: { width: 'min(820px, 94vw)', maxHeight: '88vh', overflow: 'auto', background: 'var(--dsw-alias-bg-layer-2)', border: '1px solid var(--c-stroke)', borderRadius: 'var(--c-r-lg)', boxShadow: 'var(--dsw-shadow-lv3, none)', color: 'var(--c-l1)', fontFamily: 'var(--dsw-font-family)' },
+              style: { ...overlayThemeVars(), width: 'min(820px, 94vw)', maxHeight: '88vh', overflow: 'auto', background: 'var(--dsw-alias-bg-layer-2)', border: '1px solid var(--c-stroke)', borderRadius: 'var(--c-r-lg)', boxShadow: 'var(--dsw-shadow-lv3, none)', color: 'var(--c-l1)', fontFamily: 'var(--dsw-font-family)' },
             },
               h('div', { style: { display: 'flex', alignItems: 'center', gap: 10, padding: '18px 22px 14px', borderBottom: '1px solid var(--c-stroke)' } },
                 h('span', { style: { fontSize: 19, fontWeight: 600, lineHeight: '26px' } }, '导入配方'),
@@ -7110,7 +7383,7 @@ window.__ModuleLoader__.load({
           },
             h('div', {
               role: 'dialog', 'aria-modal': 'true', 'aria-label': prefill.name ? '用配方新建 Bot' : '新建 Bot',
-              style: { width: 'min(780px, 96vw)', maxHeight: 'min(86vh, 820px)', display: 'flex', flexDirection: 'column', background: 'var(--dsw-alias-bg-layer-2)', border: '1px solid var(--dsw-alias-border-l2)', borderRadius: 14, boxShadow: 'var(--dsw-shadow-lv3, none)', overflow: 'hidden', color: 'var(--dsw-alias-label-primary)', fontFamily: 'var(--dsw-font-family)', textAlign: 'left' },
+              style: { ...overlayThemeVars(), width: 'min(780px, 96vw)', maxHeight: 'min(86vh, 820px)', display: 'flex', flexDirection: 'column', background: 'var(--dsw-alias-bg-layer-2)', border: '1px solid var(--dsw-alias-border-l2)', borderRadius: 14, boxShadow: 'var(--dsw-shadow-lv3, none)', overflow: 'hidden', color: 'var(--dsw-alias-label-primary)', fontFamily: 'var(--dsw-font-family)', textAlign: 'left' },
             },
               h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, padding: '14px 18px', borderBottom: '1px solid var(--dsw-alias-border-l1)', flex: 'none' } },
                 h('span', { style: { fontSize: 16, lineHeight: '23px', fontWeight: 600 } }, prefill.name ? '用「' + prefill.name + '」开始' : '新建 Bot'),

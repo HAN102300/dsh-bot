@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="660" viewBox="0 0 1440 660" role="img" aria-labelledby="feat-title feat-desc">
+<title id="feat-title">dsh-bot 核心能力</title>
+<desc id="feat-desc">六项能力：定时值守、持续守护、可逆执行、成本可控、长期记忆、可分享配方。</desc>
+<defs>
+  <linearGradient id="f-bg" x1="0" y1="0" x2="0.35" y2="1"><stop offset="0" stop-color="#FBFCFE"/><stop offset="1" stop-color="#F1F5FD"/></linearGradient>
+  <pattern id="f-dots" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="1.2" cy="1.2" r="1.1" fill="#94A3B8" opacity="0.22"/></pattern>
+  <filter id="f-sh" x="-12%" y="-12%" width="124%" height="130%"><feDropShadow dx="0" dy="8" stdDeviation="12" flood-color="#1E3A8A" flood-opacity="0.07"/></filter>
+</defs>
+<rect x="0" y="0" width="1440" height="660" rx="26" fill="url(#f-bg)"/>
+<rect x="0" y="0" width="1440" height="660" rx="26" fill="url(#f-dots)"/>
+<rect x="0.6" y="0.6" width="1438.8" height="658.8" rx="26" fill="none" stroke="#E2E8F5" stroke-width="1.2"/>
+
+<text x="52" y="56" font-family="'Noto Sans SC','Microsoft YaHei','Segoe UI',sans-serif" font-size="15" font-weight="800" fill="#4D6BFE" text-anchor="start" letter-spacing="2">核心能力</text>
+<text x="52" y="96" font-family="'Noto Sans SC','Microsoft YaHei','Segoe UI',sans-serif" font-size="30" font-weight="900" fill="#0B1533" text-anchor="start" letter-spacing="-0.6">从「定时跑一下」到「长期托付」，它把一套闭环做完了</text>
+<text x="52" y="126" font-family="'Noto Sans SC','Microsoft YaHei','Segoe UI',sans-serif" font-size="15" font-weight="500" fill="#64748B" text-anchor="start" letter-spacing="0">每个 Bot 独立工作区、独立预算、独立记忆；全部运行记录留在本地。</text>
+<g filter="url(#f-sh)"><rect x="52" y="160" width="420" height="204" rx="20" fill="#FFFFFF" stroke="#E2E8F5" stroke-width="1.2"/></g>
+<rect x="76" y="184" width="50" height="50" rx="14" fill="#EEF3FF"/><g transform="translate(88 196)"><g stroke="#4D6BFE" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8.5"/><path d="M11 6.5V11l3 2"/></g></g>
+<text x="142" y="208" font-family="'Noto Sans SC','Microsoft YaHei','Segoe UI',sans-serif" font-size="21" font-weight="900" fill="#0B1533" text-anchor="start" letter-spacing="0">定时值守</text>
+<text x="142" y="228" font-family="'Noto Sans SC','Microsoft YaHei','Segoe UI',sans-serif" font-size="10" font-weight="800" fill="#4D6BFE" text-anchor="start" letter-spacing="2">SCHEDULED</text>
+<text x="448" y="202" font-family="'Noto Sans SC','Microsoft YaHei','Segoe UI',sans-serif" font-size="26" font-weight="900" fill="#E8EDF7" text-anchor="end" letter-spacing="0">01</text>
+<text x="76" y="276" font-family="'Noto Sans SC','Microsoft YaHei','Segoe UI',sans-serif" font-size="13.5" font-weight="600" fill="#334155" text-anchor="start" letter-spacing="0">每 N 小时 / 每天 / 每周 / cron 自动跑，</text>
+<text x="76" y="300" font-family="'Noto Sans SC','Microsoft YaHei','Segoe UI',sans-serif" font-size="13.5" font-weight="500" fill="#64748B" text-anchor="start" letter-spacing="0">到点报告结果并留下完整运行记录。</text>
+<line x1="76" y1="330" x2="448" y2="330" stroke="#EDF1FA" stroke-width="1"/>
+<circle cx="82" cy="346" r="3.5" fill="#4D6BFE"/>
+<text x="92" y="350" font-family="'Noto Sans SC','Microsoft YaHei','Segoe UI',sans-serif" font-size="11.5" font-weight="700" fill="#64748B" text-anchor="start" letter-spacing="0">按节奏自动运行</text>
+<g filter="url(#f-sh)"><rect x="510" y="160" width="420" height="204" rx="20" fill="#FFFFFF" stroke="#E2E8F5" stroke-width="1.2"/></g>
+<rect x="534" y="184" width="50" height="50" rx="14" fill="#E8F8F1"/><g transform="translate(546 196)"><g stroke="#0E9F7E" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M5 20V3.5M5 4.5h11.5l-2.6 4 2.6 4H5"/></g></g>
+<text x="600" y="208" font-family="'Noto Sans SC','Microsoft YaHei','Segoe UI',sans-serif" font-size="21" font-weight="900" fill="#0B1533" text-anchor="start" letter-spacing="0">持续守护</text>
+<text x="600" y="228" font-family="'Noto Sans SC','Microsoft YaHei','Segoe UI',sans-serif" font-size="10" font-weight="800" fill="#0E9F7E" text-anchor="start" letter-spacing="2">ALWAYS-ON</text>
+<text x="906" y="202" font-family="'Noto Sans SC','Microsoft YaHei','Segoe UI',sans-serif" font-size="26" font-weight="900" fill="#E8EDF7" text-anchor="end" letter-spacing="0">02</text>
+<text x="534" y="276" font-family="'Noto Sans SC','Microsoft YaHei','Segoe UI',sans-serif" font-size="13.5" font-weight="600" fill="#334155" text-anchor="start" letter-spacing="0">常驻目标不会因为一轮结束就消失，</text>
+<text x="534" y="300" font-family="'Noto Sans SC','Microsoft YaHei','Segoe UI',sans-serif" font-size="13.5" font-weight="500" fill="#64748B" text-anchor="start" letter-spacing="0">它记住进展、下一步，继续盯着。</text>
+<line x1="534" y1="330" x2="906" y2="330" stroke="#EDF1FA" stroke-width="1"/>
+<circle cx="540" cy="346" r="3.5" fill="#0E9F7E"/>
+<text x="550" y="350" font-family="'Noto Sans SC','Microsoft YaHei','Segoe UI',sans-serif" font-size="11.5" font-weight="700" fill="#64748B" text-anchor="start" letter-spacing="0">目标驱动 · 人拍板</text>
+<g filter="url(#f-sh)"><rect x="968" y="160" width="420" height="204" rx="20" fill="#FFFFFF" stroke="#E2E8F5" stroke-width="1.2"/></g>
+<rect x="992" y="184" width="50" height="50" rx="14" fill="#F0EDFF"/><g transform="translate(1004 196)"><g stroke="#6D4DFF" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 11a7.5 7.5 0 0112.8-5.3L19 8.3"/><path d="M19 3.8v4.5h-4.5"/><path d="M18.5 11a7.5 7.5 0 01-12.8 5.3L3 13.7"/><path d="M3 18.2v-4.5h4.5"/></g></g>
+<text x="1058" y="208" font-family="'Noto Sans SC','Microsoft YaHei','Segoe UI',sans-serif" font-size="21" font-weight="900" fill="#0B1533" text-anchor="start" letter-spacing="0">可逆执行</text>
+<text x="1058" y="228" font-family="'Noto Sans SC','Microsoft YaHei','Segoe UI',sans-serif" font-size="10" font-weight="800" fill="#6D4DFF" text-anchor="start" letter-spacing="2">REVERSIBLE</text>
+<text x="1364" y="202" font-family="'Noto Sans SC','Microsoft YaHei','Segoe UI',sans-serif" font-size="26" font-weight="900" fill="#E8EDF7" text-anchor="end" letter-spacing="0">03</text>
+<text x="992" y="276" font-family="'Noto Sans SC','Microsoft YaHei','Segoe UI',sans-serif" font-size="13.5" font-weight="600" fill="#334155" text-anchor="start" letter-spacing="0">默认先演习；真实执行前后自动打快照，</text>
+<text x="992" y="300" font-family="'Noto Sans SC','Microsoft YaHei','Segoe UI',sans-serif" font-size="13.5" font-weight="500" fill="#64748B" text-anchor="start" letter-spacing="0">出了问题一键整单回滚到执行前。</text>
+<line x1="992" y1="330" x2="1364" y2="330" stroke="#EDF1FA" stroke-width="1"/>
+<circle cx="998" cy="346" r="3.5" fill="#6D4DFF"/>
+<text x="1008" y="350" font-family="'Noto Sans SC','Microsoft YaHei','Segoe UI',sans-serif" font-size="11.5" font-weight="700" fill="#64748B" text-anchor="start" letter-spacing="0">dry-run + 快照 + 回滚</text>
+<g filter="url(#f-sh)"><rect x="52" y="392" width="420" height="204" rx="20" fill="#FFFFFF" stroke="#E2E8F5" stroke-width="1.2"/></g>
+<rect x="76" y="416" width="50" height="50" rx="14" fill="#FEF6E7"/><g transform="translate(88 428)"><g stroke="#B45309" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8.5"/><path d="M7.8 7l3.2 4.2L14.2 7M11 11.2V16M8 12.6h6M8 14.8h6"/></g></g>
+<text x="142" y="440" font-family="'Noto Sans SC','Microsoft YaHei','Segoe UI',sans-serif" font-size="21" font-weight="900" fill="#0B1533" text-anchor="start" letter-spacing="0">成本可控</text>
+<text x="142" y="460" font-family="'Noto Sans SC','Microsoft YaHei','Segoe UI',sans-serif" font-size="10" font-weight="800" fill="#B45309" text-anchor="start" letter-spacing="2">BUDGETED</text>
+<text x="448" y="434" font-family="'Noto Sans SC','Microsoft YaHei','Segoe UI',sans-serif" font-size="26" font-weight="900" fill="#E8EDF7" text-anchor="end" letter-spacing="0">04</text>
+<text x="76" y="508" font-family="'Noto Sans SC','Microsoft YaHei','Segoe UI',sans-serif" font-size="13.5" font-weight="600" fill="#334155" text-anchor="start" letter-spacing="0">人民币日 / 月预算熔断，逐轮显示 token 与</text>
+<text x="76" y="532" font-family="'Noto Sans SC','Microsoft YaHei','Segoe UI',sans-serif" font-size="13.5" font-weight="500" fill="#64748B" text-anchor="start" letter-spacing="0">估算费用；未知价目标明「无价目」而非 ¥0。</text>
+<line x1="76" y1="562" x2="448" y2="562" stroke="#EDF1FA" stroke-width="1"/>
+<circle cx="82" cy="578" r="3.5" fill="#B45309"/>
+<text x="92" y="582" font-family="'Noto Sans SC','Microsoft YaHei','Segoe UI',sans-serif" font-size="11.5" font-weight="700" fill="#64748B" text-anchor="start" letter-spacing="0">预算熔断 · 费用透明</text>
+<g filter="url(#f-sh)"><rect x="510" y="392" width="420" height="204" rx="20" fill="#FFFFFF" stroke="#E2E8F5" stroke-width="1.2"/></g>
+<rect x="534" y="416" width="50" height="50" rx="14" fill="#E8F8F1"/><g transform="translate(546 428)"><g stroke="#0E9F7E" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 4.5a3 3 0 00-3 3 3 3 0 00-2 5 3 3 0 002 5 3 3 0 006 0V4.5h-3zM12.5 4.5a3 3 0 013 3 3 3 0 012 5 3 3 0 01-2 5 3 3 0 01-6 0"/></g></g>
+<text x="600" y="440" font-family="'Noto Sans SC','Microsoft YaHei','Segoe UI',sans-serif" font-size="21" font-weight="900" fill="#0B1533" text-anchor="start" letter-spacing="0">长期记忆</text>
+<text x="600" y="460" font-family="'Noto Sans SC','Microsoft YaHei','Segoe UI',sans-serif" font-size="10" font-weight="800" fill="#0E9F7E" text-anchor="start" letter-spacing="2">MEMORY</text>
+<text x="906" y="434" font-family="'Noto Sans SC','Microsoft YaHei','Segoe UI',sans-serif" font-size="26" font-weight="900" fill="#E8EDF7" text-anchor="end" letter-spacing="0">05</text>
+<text x="534" y="508" font-family="'Noto Sans SC','Microsoft YaHei','Segoe UI',sans-serif" font-size="13.5" font-weight="600" fill="#334155" text-anchor="start" letter-spacing="0">情景记忆 + 语义事实 / 偏好，跨会话记得</text>
+<text x="534" y="532" font-family="'Noto Sans SC','Microsoft YaHei','Segoe UI',sans-serif" font-size="13.5" font-weight="500" fill="#64748B" text-anchor="start" letter-spacing="0">上次做到哪、你喜欢什么格式。</text>
+<line x1="534" y1="562" x2="906" y2="562" stroke="#EDF1FA" stroke-width="1"/>
+<circle cx="540" cy="578" r="3.5" fill="#0E9F7E"/>
+<text x="550" y="582" font-family="'Noto Sans SC','Microsoft YaHei','Segoe UI',sans-serif" font-size="11.5" font-weight="700" fill="#64748B" text-anchor="start" letter-spacing="0">跨会话 · 可人工维护</text>
+<g filter="url(#f-sh)"><rect x="968" y="392" width="420" height="204" rx="20" fill="#FFFFFF" stroke="#E2E8F5" stroke-width="1.2"/></g>
+<rect x="992" y="416" width="50" height="50" rx="14" fill="#EEF3FF"/><g transform="translate(1004 428)"><g stroke="#4D6BFE" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M11 2.5l8 4v9l-8 4-8-4v-9l8-4z"/><path d="M3 6.5l8 4 8-4M11 10.5v9"/></g></g>
+<text x="1058" y="440" font-family="'Noto Sans SC','Microsoft YaHei','Segoe UI',sans-serif" font-size="21" font-weight="900" fill="#0B1533" text-anchor="start" letter-spacing="0">可分享配方</text>
+<text x="1058" y="460" font-family="'Noto Sans SC','Microsoft YaHei','Segoe UI',sans-serif" font-size="10" font-weight="800" fill="#4D6BFE" text-anchor="start" letter-spacing="2">RECIPES</text>
+<text x="1364" y="434" font-family="'Noto Sans SC','Microsoft YaHei','Segoe UI',sans-serif" font-size="26" font-weight="900" fill="#E8EDF7" text-anchor="end" letter-spacing="0">06</text>
+<text x="992" y="508" font-family="'Noto Sans SC','Microsoft YaHei','Segoe UI',sans-serif" font-size="13.5" font-weight="600" fill="#334155" text-anchor="start" letter-spacing="0">Bot 配置导出 / 导入为单文件 .botpack.yaml，</text>
+<text x="992" y="532" font-family="'Noto Sans SC','Microsoft YaHei','Segoe UI',sans-serif" font-size="13.5" font-weight="500" fill="#64748B" text-anchor="start" letter-spacing="0">可分享、可备份；CUA 授权永不随配方导入。</text>
+<line x1="992" y1="562" x2="1364" y2="562" stroke="#EDF1FA" stroke-width="1"/>
+<circle cx="998" cy="578" r="3.5" fill="#4D6BFE"/>
+<text x="1008" y="582" font-family="'Noto Sans SC','Microsoft YaHei','Segoe UI',sans-serif" font-size="11.5" font-weight="700" fill="#64748B" text-anchor="start" letter-spacing="0">导入导出 · 备份分享</text>
+<text x="720" y="642" font-family="'Noto Sans SC','Microsoft YaHei','Segoe UI',sans-serif" font-size="11.5" font-weight="600" fill="#94A3B8" text-anchor="middle" letter-spacing="0">25 个内置工具 · 支持每日简报 / 通知 / 诊断自检 · 完整清单见 docs/TOOLS.md</text>
+</svg>

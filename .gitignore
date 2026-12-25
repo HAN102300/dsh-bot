@@ -17,3 +17,6 @@ data/
 .ghtok
 .gh-token*
 *.ghtok
+
+# README 预览产物
+dev/visuals/.preview/

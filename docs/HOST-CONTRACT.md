@@ -294,3 +294,14 @@ await ctx.llm.stream({
 - 新增 provider / 升级宿主 / 改插件清单 → 先读本文件对应条目，再跑 A1 + A2。
 - **工具执行签名一变（0.2.1 → 0.2.2 就是一次），bridge 的双路径必须先回归**，再谈其他功能。
 - 发现新的宿主契约差异 → 追加到此文件，并在 LESSONS.md 记一条工程原则。
+
+## v0.4.2 CUA 异常退出恢复与玻璃主题色岛（2026-12-25）
+
+**实测/实现环境**：DSH `0.3.0-rc.4` 桌面端（Windows）+ dsh-bot `0.4.2`（2026-12-25 发布）。
+
+- **CUA 活跃标记**：协调器在 `start()` 写 `~/.dsh/bot/cua-active.json`（`pid/runId/botId/sessionId/stage/startedAt/heartbeatAt`），阶段变化与 5s 心跳更新；正常 `finalize()` 删除。
+- **恢复时机**：`status()` 与 `start()` 首次调用时各扫描一次（`recoveryDone` 防重复）。判定陈旧：`pid !== process.pid` 或进程不存在（`process.kill(pid, 0)` 抛错）或心跳超 120s。`start()` 必须在 `acquireLock` / `writeActive` 之前恢复，否则新标记会覆盖旧 run 的线索。
+- **恢复语义**：若该 `runId` 尚无终态记录，写入 `status=failed`、`error.code=CUA_INTERRUPTED`、`cua.redacted=true`、费用 `costKind=unknown` 的脱敏 RunRecord，文案明确「不会自动重试」；只清理活跃标记，不恢复宿主会话、不重跑。若已有终态记录（崩溃前已落盘）只清理标记，不覆盖。
+- **边界**：`cua-desktop.lock` 是跨实例桌面锁，与 `cua-active.json` 各司其职；后者只用于补记中断 run，不作为锁。工作区快照不能回滚 CUA 外部操作。
+- **浮层主题色岛**：dsh-bot 的 portal 浮层（运行详情 `role="dialog"`、记忆/快照 `c-mm`、通用确认、导入配方、新建 Bot）由 `overlayThemeVars()` 内联挂一套不透明色板；CSS 色岛覆盖 toast 与无角色浮层。玻璃皮肤（如 Wallpaper Engine glass）在 `body` 重声明 `--dsw-alias-bg-layer-*` 时不再影响这些浮层；不修改宿主令牌与壁纸插件。
+- **单条运行记录删除**：`POST /_dsh-bot/runs/delete` 要求 `{botId, runId, confirm:true}`，runId 只允许 `[A-Za-z0-9_-]{1,120}`；响应 `{deleted, runId}`；沿用同源/CSRF 守卫。
