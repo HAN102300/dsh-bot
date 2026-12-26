@@ -71,7 +71,7 @@
     "@types/node": "^26.6.5",
     "tsdown": "^0.23.11",
     "typescript": "^5.7.0",
-    "vitest": "^3.0.0"
+    "vitest": "^5.1.2"
   },
   "scripts": {
     "build": "node dev/concat-parts.mjs && tsdown",
