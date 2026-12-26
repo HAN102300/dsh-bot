@@ -3,12 +3,87 @@
 > 这份是**宿主怎么工作**的知识，不是计划；旧路线图已清理，当前路线见 [ROADMAP.md](./ROADMAP.md)。
 > 与 [LESSONS.md](./LESSONS.md) 的分工：LESSONS 是「我们该守的工程原则」，本文件是「宿主实际长什么样」。
 >
-> 适用宿主记录：`@deepseek-ai/dsh-desktop-runtime` **0.2.1-rc.x / 0.2.2-rc.x 与 0.3.0-rc.1 / rc.2 / rc.3** 已有审计；**0.3.0-rc.4** 的 CUA 真机结论见「v0.4.1 CUA 真机结论（2026-12-21）」，安装面观察见 2026-12-20 记录。
+> 适用宿主记录：`@deepseek-ai/dsh-desktop-runtime` **0.2.1-rc.x / 0.2.2-rc.x 与 0.3.0-rc.1 / rc.2 / rc.3** 已有审计；**0.3.0-rc.4** 的 CUA 真机结论见「v0.4.1 CUA 真机结论（2026-12-21）」，安装面观察见 2026-12-20 记录；**0.4.0-alpha.1** 为静态契约核对（无真机记录），见下方「0.4.0-alpha.1 契约核对（2026-12-26）」。
+> **0.4.0-alpha.1 核对结论（2026-12-26）**：`engines.dsh` 与 `peerDependencies.@deepseek-ai/dsh-tools` 放宽到 `>=0.2.0-0 <0.5.0-0`。0.4.0-alpha.1 的 12 条升级变更均不触及 dsh-bot 的使用面，所依赖的 7 个宿主接口签名未变。**这是静态核对，不是真机审计**；首次在 0.4.x 上运行后按 A1 回归并补记。注意 0.4 要求 Node `^24.22.3 || >=26.13.1`。
 > **rc.5 审计结论（2026-11-19）**：无破坏性变更——`defineTool` 实现逐字一致、`inject` 契约（tools/webServer/llm）与四个客户端插槽（sidebar.panellist / main.keyed / conversation.input.dock / settings.section）语义不变、`__ModuleLoader__.load` 加载形态不变、WebRoute 形状不变（`{kind:'exact'|'prefix', path, handler}`）。hostProtocolVersion 仍为 4。
 > **0.3.0-rc.1 审计结论（2026-12-13）**：见下方「0.3.0-rc.1 审计」一节。核心两条：`engines.dsh` 必须放宽到接受 0.3 预发布；`ctx.tools.schemas()` 已移除，改用 `getAll()`。
 > **0.3.0-rc.3 审计结论（2026-12-17）**：见下方「0.3.0-rc.3 审计」与「工具权限策略边界」。dsh-bot 0.3.15 在 rc.3 上加载、注册和自检正常；无阻断性接口变更。两项使用面变化：Chat 只保留网页工具；CUA 默认开启。另有一处**必须同版修复的策略边界**：Routine 的显式 `tool` 步骤没有经过 `allowedTools` / `toolPolicyDenyReason`。
 > **rc.5 新增可用能力**：`ctx.layout.selectPanel(panelId)`（SERVICE_API 正式契约；需在 `inject` 声明 `'layout'`）——dock 快捷条的「管理中心」按钮用它直达主面板，旧宿主缺失时 try/catch 降级。
 > **每个宿主版本升级后，按 RELEASES.md 的 A1 回归一次。**
+
+## 0.4.0-alpha.1 契约核对（2026-12-26，静态）
+
+**核对基线**：npm 官方源 `@deepseek-ai/dsh@0.4.0-alpha.1`（发布于 2026-12-23；dist-tag `alpha`，`next` 仍为 `0.3.0-rc.5`），tarball 经 sha-512 完整性校验后解包。同版本取 `dsh-tools`、`dsh-llm`、`dsh-scope`、`dsh-host-webserver` 的 `0.4.0-alpha.1` 包核对其 `.d.ts`。**没有在 0.4.0-alpha.1 的宿主上加载或运行 dsh-bot。**
+
+### 版本门禁
+
+- 旧范围 `>=0.2.0-0 <0.4.0-0` 会**拒绝** `0.4.0-alpha.1`（宿主判定为 `semver.satisfies(runtime, range, { includePrerelease: true })`，已用宿主依赖树内的 semver 实测）。也就是说不放宽范围，用户升到 0.4 后插件会被判 `incompatible-version`，重演 0.3.0-rc.1 的「装上但完全不可用」。
+- 新范围 `>=0.2.0-0 <0.5.0-0`：0.2.x / 0.3.x 各版本的判定与旧范围**逐项一致**；仅新增接受 `0.4.0-alpha.*`、`0.4.0-rc.*`、`0.4.x`；`0.5.0-alpha.1` 起仍被拒绝。上界继续遵守 §9 的 `<X.0.0-0` 写法。
+- **门禁只看 `engines.dsh`**：`dsh-app-boot` 的 `unmetRequirements` 在清单声明了 `engines.dsh` 时**直接以其判定为准并返回**，不再检查 `peerDependencies`；只有缺少 `engines.dsh` 时才逐条检查 `peerDependencies` 里的 `@deepseek-ai/dsh` 与 `@deepseek-ai/dsh-*`。所有范围判定都带 `includePrerelease: true`。因此 `peerDependencies.@deepseek-ai/dsh-tools` 的范围对宿主门禁没有独立作用，与 `engines.dsh` 保持同步只是为了自洽。
+- **`@deepseek-ai/cordis` 的 peer 范围**：0.4.0-alpha.1 随附的 Cordis 是预发布版 `~4.2.2-alpha.3`，而本插件声明 `^4.0.5`——npm semver 在**不带** `includePrerelease` 时不把 `4.2.2-alpha.3` 算进 `^4.0.5`（已实测）。这**不影响宿主门禁**（上一条：有 `engines.dsh` 时不查 peer，且 Cordis 不在门禁的包名前缀内），只可能在包管理器安装时表现为一条 peer 告警。0.4 仍是 alpha，Cordis 正式版号未定，暂不为此放宽；待 0.4.0 正式版发布、随附 Cordis 版本稳定后再定。
+
+### 升级指南逐条核对
+
+0.4.0-alpha.1 随包的升级指南（`docs/upgrade-guide/README.md` 的 `v0.4.0-alpha.1` 一节）共 12 条，对照 dsh-bot 的使用面：
+
+| 变更 | 涉及的宿主面 | dsh-bot 是否使用 |
+| --- | --- | --- |
+| `agentCarrier(agent)` → `scopeTarget(agent, agent)` | `@deepseek-ai/dsh-agent` / `dsh-scope` 的事件分发 | 否 |
+| 辅助请求迁到 `auxiliary-model` | 标题 / 时间线 / 翻译的配置项 | 否（不配置这些条目） |
+| Cordis 关联服务键 `.` → `:` | `inject` / `ctx.get()` / `isolate` 里的 `remote.x`、`connection.authentication`、`uiSession.x` | 否（`inject` 只有 `tools` / `webServer` / `llm`） |
+| `ctx.on()` 第三个参数改为 `EventOptions` | 事件监听的 `prepend` 简写 | 否（宿主端不注册任何监听器） |
+| 实现 `JobRegistry.detach()` 并处理 `'detached'` | `@deepseek-ai/dsh-jobs` 的使用方 | 否 |
+| `newFilePreview` 不再生效 | `ui-sidebar-documentpreview` 配置 | 否 |
+| pi-ai 1.11.0 模型目录变更 | 宿主模型目录 | 否（按 provider/model 动态读取，不写死模型清单） |
+| `parentAgentOptionsForDelegation` 移除 | `@deepseek-ai/dsh-subagent` | 否 |
+| Workspace follow 流与 UI 携带 environment | `workspace/follow`、`IWorkspaces` | 否 |
+| Workspace 拥有 environment 而非目录（存储域 v3） | `Workspace.path` / `Workspace.status()` | 否（dsh-bot 的「工作区」是自己管理的目录，不是宿主 Workspace） |
+| 定时任务与 webhook 按 `workspaceId` 指定工作区 | `schedule` 存储域 | 否（dsh-bot 的调度器自有 cron，不走宿主 schedule） |
+
+### 依赖接口的签名核对
+
+| 接口 | 0.4.0-alpha.1 中的签名 | 与 dsh-bot 用法 |
+| --- | --- | --- |
+| `defineTool` | 仍由 `@deepseek-ai/dsh-tools` 导出 | 一致 |
+| `ctx.tools.register` | `(tool: ToolDefinition) => () => void` | 一致（接收 disposer） |
+| `ctx.tools.execute` | `(input: ToolBatchInput) => Promise<ToolBatchResult>`；`calls[].arguments` 为 JSON 字符串 | 一致（`bridge.ts` 的批量分支） |
+| `ctx.tools.get` / `getAll` | `(name, scope?)` / `(scope?)` | 一致 |
+| `ctx.llm.stream` | `(options: GenerateOptions) => AsyncIterable<StreamChunk>` | 一致 |
+| `StreamChunk.type` | `block-start` / `text-delta` / `reasoning-delta` / `block-end` / `tool-call` / `usage` / `finish` | 一致（`bridge.ts` 的分支全覆盖） |
+| `ctx.llm.listProviders` / `listModels` | `() => LlmProviderInfo[]` / `(provider) => Promise<LlmModelInfo[]>` | 一致 |
+| `ctx.webServer.register` | `(route: WebRoute \| WebResourceRoute) => () => void`；`WebRoute { kind, path, handler, auth? }` | 一致 |
+
+`ctx.webServer` 在 0.4.0-alpha.1 的能力表里仍为 `core` 服务（`host-webserver`，「普通的 node:http 载体」），定位与 rc.5 相同。
+
+### 编译级核对
+
+把 `@deepseek-ai/cordis@4.2.2-alpha.3`、`dsh-tools`、`dsh-llm`、`dsh-scope`、`dsh-agent`、`dsh-session` 等替换为 0.4.0-alpha.1 的真实包（均按 registry 元数据的 `dist.tarball` 下载并通过完整性校验），用仓库自带的 `tsc` 与 CI 相同的 `tsconfig.json` 对 dsh-bot 源码做类型检查：
+
+| 条件 | 宿主接口相关的类型错误 |
+| --- | --- |
+| 现有类型树（对照） | 0 |
+| 0.4.0-alpha.1 类型树 | 0 |
+| 0.4 类型树 + 故意破坏两处宿主调用（阳性对照） | +2 |
+
+阳性对照里 `tsc` 报的是 `Property 'registerTypo' does not exist on type 'ToolsService'` 与 `execute` 返回值误用，说明检查确实落在 0.4 的 `ToolsService` 契约上。**dsh-bot 源码对宿主接口的全部调用点与 0.4.0-alpha.1 的类型定义吻合。**（类型检查通过不等于运行时行为一致，运行时仍属下方未验证项。）
+
+### 需要留意但未构成阻断的变化
+
+- **`register` 改为按调用作用域注册**：`ToolsService.register` 的注释写明工具「到达该作用域选中的根及其后代作用域选中的根」。dsh-bot 在插件自身的 `apply` 里注册（非 Agent 作用域），属于全局层；`bot_doctor` 的根 `getAll()` 探测口径不变，但 0.4.x 上应真机确认工具在各个 Agent 预设里可见。
+- **Cordis 关联服务键的 `.` → `:`**：运行时仍静默兼容旧写法，但「将在后续破坏性发布中移除」。dsh-bot 目前没有用到关联服务键，无需动作；日后若要 `inject` `remote.x` 之类，直接用 `:` 写法。
+- **宿主 Node 运行时**：`@deepseek-ai/dsh@0.4.0-alpha.1` 的 `engines.node` 为 `^24.22.3 || >=26.13.1`，不再支持 Node 22。这只约束宿主，不约束插件；但 dsh-bot 的开发工具链（vitest 5、tsdown 0.23）同样要求 Node ≥ 22.12/22.18，建议开发环境直接用 Node 24。
+
+### 客户端插槽
+
+- 0.4.0-alpha.1 的升级指南**没有**任何针对 `sidebar.panellist`、`main`、`conversation.input.dock`、`settings.section` 的变更条目（已对全部 12 份指南全文检索；同一检索在旧指南里能命中已被移除的 `conversation.session.panel.indicator`，说明不是漏检）。
+- 已在 0.4.0-alpha.1 的发布包里确认仍存在：`sidebar.panellist`（`dsh-client-ui-sidebar`）、`settings.section`（`dsh-client-ui-settings`）。
+- **未逐一核对**：`main` 与 `conversation.input.dock` 的声明包在 0.4.0-alpha.1 中的源码（这两个插槽由上层组合包声明，本次未取到对应包）。
+
+### 未验证项
+
+- 没有在 0.4.0-alpha.1 上加载插件，**版本门禁放行、工具注册、HTTP 路由、客户端面板均未真机确认**。
+- 没有执行模型驱动的 Bot 任务，LLM 分片协议的运行时行为未在 0.4 上观察。
+- `main` / `conversation.input.dock` 两个客户端插槽在 0.4.0-alpha.1 包内的声明未核对（见上）。
 
 ## 0.3.0-rc.4 安装面观察（2026-12-20，只读）
 
@@ -165,7 +240,8 @@ execute({
 宿主判定兼容性用 `semver.satisfies(runtime, range, { includePrerelease: true })`（`dsh-app-boot` 的 `evaluatePluginCompatibility`）。普通 semver **不会**把 `0.2.2-rc.1` 算进 `>=0.2.1-rc.1 <0.3.0-0`；同理，`0.3.0-rc.1` 不满足 `>=0.2.0-0 <0.3.0-0`。
 
 → 0.3.15 起 `engines.dsh` 写 `>=0.2.0-0 <0.4.0-0`：一次覆盖 0.2.x 的 alpha/rc 与 0.3.0-rc.1 至 rc.3，同时仍挡住 0.4。
-→ 上界必须用 `<0.4.0-0`；写 `<0.3.0-0` 会把 0.3 的 pre-release 全挡掉（`-0` 小于 `-rc.1`）。只写 `>=0.2.x-rc.1` 会在 npm/pnpm 的严格 engine 校验下失效。
+→ **2026-12-26 起**写 `>=0.2.0-0 <0.5.0-0`：新增覆盖 0.4.0 的 alpha/rc 与正式版（依据见「0.4.0-alpha.1 契约核对」），仍挡住 0.5。
+→ 上界必须用 `<X.0.0-0` 的形式；写 `<0.3.0-0` 会把 0.3 的 pre-release 全挡掉（`-0` 小于 `-rc.1`）。只写 `>=0.2.x-rc.1` 会在 npm/pnpm 的严格 engine 校验下失效。
 
 ### 10. 设计令牌与页面安全区（0.2.2 既有，0.3.8 才用全）
 
