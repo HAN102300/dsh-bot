@@ -45,6 +45,10 @@ export default defineConfig({
   entry: ['src/index.ts'],
   format: ['esm'],
   platform: 'node',
+  // tsdown >= 0.23 在 platform:'node' 下默认 fixedExtension:true（产物变成 lib/index.mjs），
+  // 而 package.json 的 main/exports 与 dsh-plugin.json 的 facets.host.entry 都指向 lib/index.js。
+  // 显式关掉，保证无论构建工具小版本怎么变，入口文件名都不变。
+  fixedExtension: false,
   outDir: 'lib',
   dts: false,
   clean: true,
