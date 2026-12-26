@@ -52,7 +52,9 @@ export default defineConfig({
   outDir: 'lib',
   dts: false,
   clean: true,
-  external: [/^@deepseek-ai\//],
+  // tsdown 0.23 起顶层 `external` 已废弃（构建时告警），等价写法是 deps.neverBundle。
+  // 两种写法产物逐字节一致；注意 tsdown 0.15 的类型里没有 deps 字段，升级前不能这样写。
+  deps: { neverBundle: [/^@deepseek-ai\//] },
   hooks: {
     'build:done': copyClient,
   },
