@@ -83,11 +83,12 @@
     "verify:client": "node dev/verify-client.mjs",
     "verify:static": "node dev/check-undefined.mjs",
     "verify:e2e": "node dev/demo-goal-cycle.mjs && node dev/demo-goal-cadence.mjs && node dev/demo-model-binding.mjs",
-    "verify:all": "npm run verify:static && npm run typecheck && npm run test && npm run build && npm run verify:client && npm run verify:v04ui && npm run verify:e2e",
-    "verify:ci": "npm run verify:static && npm run typecheck && npm run test && npm run build && npm run verify:client && npm run verify:v04ui",
+    "verify:all": "npm run verify:static && npm run typecheck && npm run test && npm run build && npm run verify:entry && npm run verify:client && npm run verify:v04ui && npm run verify:e2e",
+    "verify:ci": "npm run verify:static && npm run typecheck && npm run test && npm run build && npm run verify:entry && npm run verify:client && npm run verify:v04ui",
     "gen:tools": "node dev/gen-tools-doc.mjs",
     "concat": "node dev/concat-parts.mjs",
-    "verify:v04ui": "node dev/verify-v04-ui.mjs"
+    "verify:v04ui": "node dev/verify-v04-ui.mjs",
+    "verify:entry": "node dev/verify-entry.mjs"
   },
   "license": "MIT"
 }
