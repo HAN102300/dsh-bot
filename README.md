@@ -15,8 +15,8 @@
   <a href="https://www.npmjs.com/package/@zifeng1023/dsh-bot"><img src="https://img.shields.io/npm/dm/@zifeng1023/dsh-bot?style=flat-square&labelColor=2B3245&color=4D6BFE&logo=npm" alt="npm downloads"></a>
   <a href="https://github.com/HAN102300/dsh-bot/releases/latest"><img src="https://img.shields.io/github/v/release/HAN102300/dsh-bot?style=flat-square&labelColor=2B3245&color=4D6BFE&logo=github" alt="GitHub release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-4D6BFE?style=flat-square&labelColor=2B3245" alt="License: MIT"></a>
-  <img src="https://img.shields.io/badge/DSH-%E2%89%A5%200.2.0-4D6BFE?style=flat-square&labelColor=2B3245" alt="DSH >= 0.2.0">
-  <img src="https://img.shields.io/badge/status-v0.4.1-0E9F7E?style=flat-square&labelColor=2B3245" alt="v0.4.1">
+  <img src="https://img.shields.io/badge/DSH-0.2.x%20–%200.4.x-4D6BFE?style=flat-square&labelColor=2B3245" alt="DSH 0.2.x – 0.4.x">
+  <img src="https://img.shields.io/badge/status-v0.4.3-0E9F7E?style=flat-square&labelColor=2B3245" alt="v0.4.3">
 </p>
 
 <p>
@@ -94,7 +94,7 @@
 
 ## 🖥️ 界面一览
 
-> 以下为 **v0.4.0 的真实运行截图**（同一套界面延续到 v0.4.1）。顶部宣传图与宣传图里的浮层是概念示意图，方便一眼看懂卖点。
+> 以下为 **v0.4.0 的真实运行截图**（同一套界面延续到 v0.4.3）。顶部宣传图与宣传图里的浮层是概念示意图，方便一眼看懂卖点。
 
 <table>
   <tr>
@@ -136,9 +136,15 @@
 
 ---
 
-## 🆕 v0.4.1 新特性
+## 🆕 v0.4.3 新特性（兼容性修复与打磨）
 
-### 🖱️ 电脑操作（实验性，仅手动）
+- **兼容 DSH 0.4.0-rc.1**：`engines.dsh` 放宽为 `>=0.2.0-0 <0.5.0-0`，在 0.4.0-rc.1 上完成加载、客户端面板、普通任务与手动 CUA 真机验证（详见 [HOST-CONTRACT.md](./docs/HOST-CONTRACT.md)）。
+- **修复 CUA 状态误判**：模型在推理里引用提示词中的「拒绝」曾导致已成功的电脑操作被误记为 `CUA_DENIED`；现在只采信工具结果的结构化错误码与最终文本的 `CUA_RESULT` 标记。
+- **诊断与文档**：`visibleToolNames` 改用 `ctx.tools.getAll()`（0.4.x 已无 `schemas()`）；架构图版本徽章更新为 v0.4.3。
+
+完整说明见 [v0.4.3 更新说明](./docs/releases/v0.4.3.md)。
+
+### 🖱️ 电脑操作（实验性，仅手动，v0.4.1 引入）
 
 Bot 详情新增「电脑操作」卡：开启授权、手动发起、查看状态、随时停止。插件通过宿主可见的受管会话执行，应用与系统输入授权由宿主弹卡，你允许后才操作桌面。
 
@@ -186,7 +192,7 @@ dsh plugin --profile web add link:D:/path/to/dsh-bot
 ```
 
 > [!NOTE]
-> **宿主要求**：`engines.dsh` 声明为 `>=0.2.0-0 <0.5.0-0`。基础加载在 `0.2.1-rc.x`、`0.2.2-rc.x`、`0.3.0-rc.3` 验证；v0.4.1 的电脑操作在 `0.3.0-rc.4` 真机验证（一次只读成功），更旧的 DSH 版本会把电脑操作显示为不可用。**DSH 0.4.0（alpha）已纳入范围**：按 0.4.0-alpha.1 随包的升级指南逐条核对，本插件用到的宿主接口签名均未变，详见 [HOST-CONTRACT.md](docs/HOST-CONTRACT.md) 的「0.4.0-alpha.1 契约核对」；该版本尚无真机运行记录。
+> **宿主要求**：`engines.dsh` 声明为 `>=0.2.0-0 <0.5.0-0`（接受 0.2.x、0.3.x 与 0.4.x，仍拒绝 0.5.0 起）。基础加载在 `0.2.1-rc.x`、`0.2.2-rc.x`、`0.3.0-rc.3` 验证；v0.4.1 的电脑操作在 `0.3.0-rc.4` 真机验证（一次只读成功）。**DSH 0.4.0-rc.1 已做静态契约核对 + 真机验证**（加载、四个客户端插槽、普通任务与一次手动 CUA 导航均通过），详见 [HOST-CONTRACT.md](docs/HOST-CONTRACT.md) 的「0.4.0-rc.1 契约核对与真机记录」；0.4 要求宿主 Node `^24.22.3 || >=26.13.1`。更旧的 DSH 版本会把电脑操作显示为不可用。
 
 ---
 
@@ -250,7 +256,7 @@ dsh plugin --profile web add link:D:/path/to/dsh-bot
 | 查有哪些工具 | [工具清单](./docs/TOOLS.md)（自动生成） |
 | 了解它如何工作 | [技术设计](./docs/DESIGN.md) · [宿主契约](./docs/HOST-CONTRACT.md) |
 | 了解为什么这样设计 | [立意与竞品](./docs/POSITIONING.md) · [经验教训](./docs/LESSONS.md) |
-| 查看版本变化 | [v0.4.1](./docs/releases/v0.4.1.md) · [v0.4.0](./docs/releases/v0.4.0.md) · [全部 Releases](https://github.com/HAN102300/dsh-bot/releases) |
+| 查看版本变化 | [v0.4.3](./docs/releases/v0.4.3.md) · [v0.4.2](./docs/releases/v0.4.2.md) · [v0.4.1](./docs/releases/v0.4.1.md) · [全部 Releases](https://github.com/HAN102300/dsh-bot/releases) |
 | 参与开发 | [CONTRIBUTING](./CONTRIBUTING.md) · [行为准则](./CODE_OF_CONDUCT.md) |
 | 安全问题 | [SECURITY](./SECURITY.md)（请勿公开贴利用细节） |
 | 获得支持 | [SUPPORT](./SUPPORT.md) · [Discussions](https://github.com/HAN102300/dsh-bot/discussions) · [Issues](https://github.com/HAN102300/dsh-bot/issues) |

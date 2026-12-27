@@ -1,6 +1,6 @@
-# DESIGN — dsh-bot v0.4.2 现状架构（2026-12-25 同步）
+# DESIGN — dsh-bot v0.4.3 现状架构（2026-12-27 同步）
 
-> 本文替换 0.1 历史设计稿（原文件已过期：它仍称 23 工具/初版数据模型/旧 Routine DSL）。现在以仓内代码与已发布 v0.4.2 为准；篇幅保持可核对，不再复制大段类型定义（以 src/types.ts 和自动生成的 [TOOLS.md](./TOOLS.md) 为准）。
+> 本文替换 0.1 历史设计稿（原文件已过期：它仍称 23 工具/初版数据模型/旧 Routine DSL）。现在以仓内代码与已发布 v0.4.3 为准；篇幅保持可核对，不再复制大段类型定义（以 src/types.ts 和自动生成的 [TOOLS.md](./TOOLS.md) 为准）。
 >
 > CUA 的手动链路在 v0.4.1 落地、v0.4.2 补异常恢复；历史施工见 [PLAN-v0.4.1.md](./PLAN-v0.4.1.md) / [PLAN-v0.4.2.md](./PLAN-v0.4.2.md)，本文只描述**当前已存在**的实现。
 
@@ -17,7 +17,7 @@ dsh-bot 是 DeepSeek Harness 的本地常驻 AI 队友插件：在 DSH 中提供
 | goal/succession.ts | 目标归档后的接续候选（LLM/规则，proposed 等人接受） |
 | scheduler/scheduler.ts + cron.ts + peak.ts | cron 解析/下次时间/匹配；周期读 Routine 与 standing 目标；错峰省钱，pending 队列跨重启；同分钟去重；不调度一次性目标 |
 | routine/runner.ts | 一次执行：构造上下文/系统提示、选工具、模型调用、策略门、dry-run 分级、记录 steps/usage、目标评估；普通 LLM/工具循环不提供 CUA 桥 |
-| cua/coordinator.ts | v0.4.1 实验性手动 CUA 协调器：注册受限 preset `dsh-bot-cua-v1`、跨 Bot/跨实例桌面锁、停止与脱敏审计；v0.4.2 增加 `cua-active.json` 活跃标记与 5s 心跳，`status()`/`start()` 对陈旧标记补记 `failed(CUA_INTERRUPTED)`，不自动重试、不覆盖已有终态记录 |
+| cua/coordinator.ts | v0.4.1 实验性手动 CUA 协调器：注册受限 preset `dsh-bot-cua-v1`、跨 Bot/跨实例桌面锁、停止与脱敏审计；v0.4.2 增加 `cua-active.json` 活跃标记与 5s 心跳，`status()`/`start()` 对陈旧标记补记 `failed(CUA_INTERRUPTED)`；v0.4.3 修复 `statusFromOutput()` 只采信工具结果的结构化错误码与最终文本的 `CUA_RESULT` 标记，不再扫描 reasoning，不自动重试、不覆盖已有终态记录 |
 | routine/schema.ts | Routine YAML 校验/元数据 |
 | routine/snapshot.ts | 工作区快照/保留策略/回滚；不覆盖工作区外真实桌面 |
 | llm/bridge.ts | 宿主 LLM 调用/流式、原生 tools 与文本协议、费用价格表、usage 合并、运行前模型可用性兜底、运行中 modelFallback（issue #9，主备分别计费后合并） |

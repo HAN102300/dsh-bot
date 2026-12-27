@@ -3,7 +3,7 @@
 > 这份是**宿主怎么工作**的知识，不是计划；旧路线图已清理，当前路线见 [ROADMAP.md](./ROADMAP.md)。
 > 与 [LESSONS.md](./LESSONS.md) 的分工：LESSONS 是「我们该守的工程原则」，本文件是「宿主实际长什么样」。
 >
-> 适用宿主记录：`@deepseek-ai/dsh-desktop-runtime` **0.2.1-rc.x / 0.2.2-rc.x 与 0.3.0-rc.1 / rc.2 / rc.3** 已有审计；**0.3.0-rc.4** 的 CUA 真机结论见「v0.4.1 CUA 真机结论（2026-12-21）」，安装面观察见 2026-12-20 记录；**0.4.0-alpha.1** 为静态契约核对（无真机记录），见下方「0.4.0-alpha.1 契约核对（2026-12-26）」。
+> 适用宿主记录：`@deepseek-ai/dsh-desktop-runtime` **0.2.1-rc.x / 0.2.2-rc.x 与 0.3.0-rc.1 / rc.2 / rc.3** 已有审计；**0.3.0-rc.4** 的 CUA 真机结论见「v0.4.1 CUA 真机结论（2026-12-21）」，安装面观察见 2026-12-20 记录；**0.4.0-alpha.1** 为静态契约核对（2026-12-26）；**0.4.0-rc.1** 已做静态契约核对 + 真机加载/任务实测，见下方「0.4.0-rc.1 契约核对与真机记录（2026-12-27）」。
 > **0.4.0-alpha.1 核对结论（2026-12-26）**：`engines.dsh` 与 `peerDependencies.@deepseek-ai/dsh-tools` 放宽到 `>=0.2.0-0 <0.5.0-0`。0.4.0-alpha.1 的 12 条升级变更均不触及 dsh-bot 的使用面，所依赖的 7 个宿主接口签名未变。**这是静态核对，不是真机审计**；首次在 0.4.x 上运行后按 A1 回归并补记。注意 0.4 要求 Node `^24.22.3 || >=26.13.1`。
 > **rc.5 审计结论（2026-11-19）**：无破坏性变更——`defineTool` 实现逐字一致、`inject` 契约（tools/webServer/llm）与四个客户端插槽（sidebar.panellist / main.keyed / conversation.input.dock / settings.section）语义不变、`__ModuleLoader__.load` 加载形态不变、WebRoute 形状不变（`{kind:'exact'|'prefix', path, handler}`）。hostProtocolVersion 仍为 4。
 > **0.3.0-rc.1 审计结论（2026-12-13）**：见下方「0.3.0-rc.1 审计」一节。核心两条：`engines.dsh` 必须放宽到接受 0.3 预发布；`ctx.tools.schemas()` 已移除，改用 `getAll()`。
@@ -84,6 +84,52 @@
 - 没有在 0.4.0-alpha.1 上加载插件，**版本门禁放行、工具注册、HTTP 路由、客户端面板均未真机确认**。
 - 没有执行模型驱动的 Bot 任务，LLM 分片协议的运行时行为未在 0.4 上观察。
 - `main` / `conversation.input.dock` 两个客户端插槽在 0.4.0-alpha.1 包内的声明未核对（见上）。
+
+## 0.4.0-rc.1 契约核对与真机记录（2026-12-27）
+
+**核对基线**：用户本机运行的 DeepSeek Harness 桌面端 `0.4.0-rc.1`（`@deepseek-ai/dsh/package.json` version = 0.4.0-rc.1，宿主 Node v24.22.3；npm dist-tag：`next=0.4.0-rc.1`、`latest=0.3.0-rc.5`、`alpha=0.4.0-alpha.3`）。**本轮有真机记录**，不再是纯静态核对。
+
+### 升级指南增量（alpha.1 → rc.1）
+
+0.4.0-rc.1 随包的 `docs/upgrade-guide/README.md` 中，`v0.4.0-alpha.1` 12 条、`v0.4.0-alpha.2` 15 条、`v0.4.0-alpha.3` 1 条，共 28 条（0.4.0 系列全部条目）。alpha.1 的 12 条结论见上一节，未受后续版本影响；新增的 alpha.2/alpha.3 条目逐条对照 dsh-bot 使用面，**均不构成阻断**：
+
+| alpha.2 / alpha.3 变更 | 是否触及 dsh-bot | 结论 |
+| --- | --- | --- |
+| `ctx.agentLoop.create()` → `ctx.agents.create()` | 否（CUA 协调器只调 `agents.get(id)`；rc.1 的 `agents.get` 仍返回裸 `Agent`，带 `session` / `cancel(cause,{keepInbox})` / `whenIdle()`） | 不影响 |
+| Timer 服务键迁到 `std:timer` | 否（dsh-bot 用原生 `setInterval`，不注入 `timer`） | 不影响 |
+| transcript 内容不再继承两个 content-width 变量 | 否（dsh-bot 只用 `--dsh-composer-card-max-width`，位于 composer/dock，指南明确不受影响） | 不影响 |
+| `session/searchStream` 取代 `session/search` | 否（dsh-bot 不调用宿主会话搜索） | 不影响 |
+| 输入触发服务/菜单、Forge 服务域、Node PTC 运行时收敛、Workspace Files 的 WorkspaceLocation、CUA helper 预构建、会话搜索迁移、本地 fork、团队模式、多 Session 停止、LLM map 类型声明 | 否（dsh-bot 均未使用这些宿主面） | 不影响 |
+
+### 依赖接口核对（rc.1）
+
+| 接口 | rc.1 中的现状 | 与 dsh-bot 用法 |
+| --- | --- | --- |
+| `ctx.tools.register` / `getAll` / `execute` | 仍在；`execute(input: ToolBatchInput): Promise<ToolBatchResult>` | 一致（`bridge.ts` 批量优先 + 旧签名回退） |
+| `ctx.tools.schemas()` | **已不存在**（0.3.0-rc.1 起移除） | `bridge.ts` 已先试 `getAll`；**v0.4.3 修复**：诊断字段 `visibleToolNames` 原先只调 `schemas()` 导致恒为空，现改为 `getAll()` 优先、`schemas()` 回退 |
+| `ctx.llm.stream` / `listProviders` / `listModels` | 仍在；签名未变 | 一致（rc.1 上真实任务调用模型成功） |
+| `ctx.webServer.register` | 仍在；`WebRoute.auth?` 默认 `required`（0.2.2-rc.2 起） | dsh-bot 41 条路由未显式声明 auth；rc.1 上不带会话凭证直接 HTTP 访问返回 **401**，桌面端浏览器经 `dsh-app://app` 协议由桌面主进程注入会话 cookie，面板与轮询正常 |
+| `ctx.agentPresets.register/resolve`、`ctx.sessionController.create/prompt/wait/cancel`、`ctx.agents.get`、`ctx.sessionProjections.getProjections` | 均在 rc.1 存在；`sessionController` 由 `dsh-api-session-controller` 提供；`SessionCreateRequest { cwd?, agentPreset?, ... }`、`SessionPromptRequest { sessionId, requestId, mode, content }` 与 dsh-bot CUA 调用一致 | 一致；CUA 专用 preset 依赖的 `dsh-persona` / `dsh-latest-reminder` / `dsh-tool-registry-native` / `dsh-compaction-basic` / `dsh-command-compact` 在 rc.1 均存在 |
+| `@deepseek-ai/cordis` | rc.1 随附 **4.3.0**（正式版） | 满足 dsh-bot 的 `^4.0.5`；alpha.1 时担心的 `4.2.2-alpha.3` peer 预发布告警在 rc.1 上已不存在 |
+| 客户端插槽 | `sidebar.panellist`（dsh-client-ui-sidebar）、`settings.section`（dsh-client-ui-settings）、`conversation.input.dock`（dsh-client-ui-conversation）、`main`（dsh-client-ui-layout，keyed root）均在 rc.1 声明 | 一致；rc.1 真机四个插槽全部注册成功 |
+
+### rc.1 真机记录（2026-12-27，Windows 桌面端）
+
+**环境**：用户本机 DeepSeek Harness 桌面端 0.4.0-rc.1；profile 以 `link:D:/dsh-working/dsh-bot` 链接到工作区 main（dsh-bot 0.4.2 + 已放宽 `engines.dsh` 至 `>=0.2.0-0 <0.5.0-0` 的源码构建；此范围当时尚未发布到 npm，见 `docs/releases/v0.4.3.md`）。
+
+- **版本门禁**：宿主 `semver.satisfies('0.4.0-rc.1', '>=0.2.0-0 <0.4.0-0', {includePrerelease:true}) === false`，旧范围被拒；`>=0.2.0-0 <0.5.0-0` 通过。市场（dshmarket `deriveHostCompatibility`）对旧范围判 `incompatible`、对新范围判 `compatible`。
+- **加载**：`.plugin-loaded.json` 显示 pluginVersion 0.4.2、registeredCount 25、registerErrors []、llmReady true、apiRoutes 41、effectStarted true。
+- **客户端**：`.client-status.json` 在 rc.1 启动后记录 sidebar.panellist / main panel / settings.section / conversation.input.dock 全部注册成功，20 条历史 0 异常。
+- **普通任务**：`run_2e1b07a4`（dryRun，manual）在 rc.1 更新后执行，status success、5 步、2 次 http_get 工具调用、模型调用正常；调度器心跳持续（missedBeats 0）。
+- **手动 CUA 实测**：通过 dsh-bot 面板「电脑操作 → 用电脑操作执行…」对 Bot `bot_4a2d2a9a` 发起手动真实运行 `run_0977b303`（session `session-7af9524b-efba-4e72-b46a-8b9c801ecd38`）。宿主会话按预期打开（受限 preset `dsh-bot-cua-v1`），模型经 `cua_run_code` 调用 CUA：`cua.getApp('Chrome')` → 定位地址栏（UIA Edit「地址和搜索栏」）→ `setValue` 写入 `http://www.guozhivip.com/` → `pressKey('Enter')` → 页面加载为「果汁导航 - 上网从这里开始！」。Chrome 历史数据库确认该 URL 于 2026-12-27T11:37:14Z 被访问、标题为「果汁导航 - 上网从这里开始！」、visit_count=1。**输入与导航均成功**。
+- **实测发现的 bug（v0.4.3 已修）**：`run_0977b303` 的 RunRecord 被记为 `failed / CUA_DENIED`，而模型最终文本是 `CUA_RESULT: DONE`。根因：旧 `statusFromOutput` 对整段 records 做 `JSON.stringify` 后宽泛匹配 `拒绝|超时|cancelled` 等词，而模型 reasoning 中引用了系统提示词里的「不要绕过用户拒绝」即误命中。v0.4.3 改为只采信工具结果（tool/result）里的宿主结构化错误码与最终 assistant 文本里的 `CUA_RESULT` 标记，不扫描 reasoning；见 `src/cua/coordinator.ts` 与 `test/unit/cua-coordinator.test.ts` 的 v0.4.3 回归用例。
+- **其他观察**：CUA 运行结束后 cua-active.json 与 cua-desktop.lock 均已清理；模型报告实际完成了导航，但因「当前目标」仍是旧的 Windows 设置任务与「职责」不一致，模型在推理里花了额外步骤消歧（属 Bot 配置数据问题，不是插件 bug）。
+
+### 仍属未验证
+
+- 没有在 0.4.0-alpha.1/alpha.2/alpha.3 上单独运行（只核对了指南与接口定义）。
+- 没有在 rc.1 上验证 CUA 的拒绝 / 授权超时 / 停止释放矩阵；键鼠写入只验证到地址栏 setValue + Enter，未验证其他应用输入。
+- 没有执行模型驱动的多轮 Routine / 真实写操作（rc.1 上只跑了 dry-run 与一次 CUA 导航）。
 
 ## 0.3.0-rc.4 安装面观察（2026-12-20，只读）
 
@@ -240,7 +286,7 @@ execute({
 宿主判定兼容性用 `semver.satisfies(runtime, range, { includePrerelease: true })`（`dsh-app-boot` 的 `evaluatePluginCompatibility`）。普通 semver **不会**把 `0.2.2-rc.1` 算进 `>=0.2.1-rc.1 <0.3.0-0`；同理，`0.3.0-rc.1` 不满足 `>=0.2.0-0 <0.3.0-0`。
 
 → 0.3.15 起 `engines.dsh` 写 `>=0.2.0-0 <0.4.0-0`：一次覆盖 0.2.x 的 alpha/rc 与 0.3.0-rc.1 至 rc.3，同时仍挡住 0.4。
-→ **2026-12-26 起**写 `>=0.2.0-0 <0.5.0-0`：新增覆盖 0.4.0 的 alpha/rc 与正式版（依据见「0.4.0-alpha.1 契约核对」），仍挡住 0.5。
+→ **2026-12-26 起**写 `>=0.2.0-0 <0.5.0-0`：新增覆盖 0.4.0 的 alpha/rc 与正式版（依据见「0.4.0-alpha.1 契约核对」与「0.4.0-rc.1 契约核对与真机记录」），仍挡住 0.5。
 → 上界必须用 `<X.0.0-0` 的形式；写 `<0.3.0-0` 会把 0.3 的 pre-release 全挡掉（`-0` 小于 `-rc.1`）。只写 `>=0.2.x-rc.1` 会在 npm/pnpm 的严格 engine 校验下失效。
 
 ### 10. 设计令牌与页面安全区（0.2.2 既有，0.3.8 才用全）

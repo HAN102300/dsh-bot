@@ -876,7 +876,10 @@ function applyInner(ctx: Context, rawConfig?: Partial<BotPluginConfig>): void {
       '「执行」会因为拿不到模型而返回空结果。';
   }
   try {
-    const names = origTools?.schemas?.() ?? [];
+    // ⚠️ 0.3.0-rc.1 起 ToolsService 的 schemas() 已删除，只剩 getAll()；0.2.x 旧宿主仍只有 schemas()。
+    // 诊断字段只是可观测性（不参与 doctor 判定），但两个方法都探测一遍，避免在 0.4.x 上恒为空数组。
+    const listFn = typeof origTools?.getAll === 'function' ? origTools.getAll.bind(origTools) : origTools?.schemas?.bind(origTools);
+    const names = listFn ? listFn() ?? [] : [];
     diag.visibleToolNames = Array.isArray(names)
       ? names
           .map((s: any) => (typeof s === 'string' ? s : s?.name))

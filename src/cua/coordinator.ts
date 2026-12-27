@@ -29,16 +29,45 @@ const LOCK_NAME = 'cua-desktop.lock';
 const ACTIVE_NAME = 'cua-active.json';
 
 /** 运行中模型异常用户文案（内部 code 不直接丢给用户）。 */
-function statusFromOutput(records: any[]): { stage: CuaStage; note: string } {
-  let blob = '';
-  try { blob = JSON.stringify(records ?? []); } catch { blob = ''; }
-  if (/APP_ACCESS_DENIED|APP_APPROVAL_UNAVAILABLE|ASK_CANCELLED|user denied|拒绝/i.test(blob)) return { stage: 'denied', note: '你在授权卡中拒绝了应用/输入访问，本轮未执行且不会重试。' };
-  if (/APP_ACCESS_TIMED_OUT|SYSTEM_INPUT_APPROVAL_TIMED_OUT|timed out|超时/i.test(blob)) return { stage: 'timed_out', note: '等待你授权超时，本轮未执行且不会重试。' };
-  if (/MODEL_DOES_NOT_SUPPORT_IMAGES/i.test(blob)) return { stage: 'failed', note: '当前模型不能接收截图，请改用支持图片输入的模型后再试。' };
-  if (/ABORTED|ABORTCancelled|CANCELLED|cancelled/i.test(blob)) return { stage: 'stopped', note: '本轮已停止。' };
-  if (/CUA_RESULT\s*:\s*NOT_DONE/i.test(blob)) return { stage: 'failed', note: '执行器报告任务未完成（例如应用未运行或无法操作），本轮不计为成功；详情见宿主会话，不自动重试。' };
-  if (!/CUA_RESULT\s*:\s*DONE/i.test(blob)) return { stage: 'failed', note: '电脑操作会话已结束，但没有收到明确的任务完成确认；dsh-bot 不把它计为成功，请打开宿主会话核对。' };
-  if (Array.isArray(records) && records.length > 0) return { stage: 'completed', note: '电脑操作会话已完成并获得执行器确认；原始过程请在宿主会话中查看，dsh-bot 只保存脱敏摘要。' };
+/**
+ * v0.4.3 修复：不再对整段 records 做 JSON.stringify 后宽泛正则匹配。
+ *
+ * 真机（DSH 0.4.0-rc.1）回归：模型在 reasoning 里引用系统提示词「不要绕过用户拒绝」，
+ * 旧实现扫描了 reasoning 文本里的「拒绝」二字，把一次真实成功（Chrome 地址栏输入并导航到
+ * 果汁导航、最终输出 CUA_RESULT: DONE）误判为 denied。
+ *
+ * 现在只采信两类证据：
+ *   1. 工具结果（tool/result）里的宿主结构化错误码（APP_ACCESS_DENIED 等）——不读 reasoning；
+ *   2. 最终 assistant 文本（text 片段，不含 reasoning）里的 CUA_RESULT 完成标记。
+ * 兼容旧形态：{ type:'assistant/message', text } 与 rc.1 的 { data:{ message:{ content:[...] } } }。
+ */
+export function statusFromOutput(records: any[]): { stage: CuaStage; note: string } {
+  const list = Array.isArray(records) ? records : [];
+  const toolTexts: string[] = [];
+  const assistantTexts: string[] = [];
+  for (const r of list) {
+    if (!r || typeof r !== 'object') continue;
+    const content = r?.data?.message?.content;
+    if (Array.isArray(content)) {
+      const joined = content.map((p: any) => (typeof p === 'string' ? p : p?.text ?? '')).join('\n');
+      if (r.type === 'tool/result') toolTexts.push(joined);
+      else if (r.type === 'assistant/message') assistantTexts.push(joined);
+    } else if (typeof r.text === 'string') {
+      if (r.type === 'assistant/message') assistantTexts.push(r.text);
+      else if (r.type === 'tool/result') toolTexts.push(r.text);
+    }
+  }
+  const toolBlob = toolTexts.join('\n');
+  const assistantBlob = assistantTexts.join('\n');
+  const allText = toolBlob + '\n' + assistantBlob;
+  // 宿主结构化错误码只可能来自工具结果（或旧形态的扁平记录），不在模型推理文本里找关键词。
+  if (/APP_ACCESS_DENIED|APP_APPROVAL_UNAVAILABLE|ASK_CANCELLED|user denied/i.test(toolBlob)) return { stage: 'denied', note: '你在授权卡中拒绝了应用/输入访问，本轮未执行且不会重试。' };
+  if (/APP_ACCESS_TIMED_OUT|SYSTEM_INPUT_APPROVAL_TIMED_OUT|\btimed out\b/i.test(toolBlob)) return { stage: 'timed_out', note: '等待你授权超时，本轮未执行且不会重试。' };
+  if (/MODEL_DOES_NOT_SUPPORT_IMAGES/i.test(allText)) return { stage: 'failed', note: '当前模型不能接收截图，请改用支持图片输入的模型后再试。' };
+  if (/ABORTED|ABORTCancelled|CANCELLED/i.test(toolBlob)) return { stage: 'stopped', note: '本轮已停止。' };
+  if (/CUA_RESULT\s*:\s*NOT_DONE/i.test(assistantBlob)) return { stage: 'failed', note: '执行器报告任务未完成（例如应用未运行或无法操作），本轮不计为成功；详情见宿主会话，不自动重试。' };
+  if (!/CUA_RESULT\s*:\s*DONE/i.test(assistantBlob)) return { stage: 'failed', note: '电脑操作会话已结束，但没有收到明确的任务完成确认；dsh-bot 不把它计为成功，请打开宿主会话核对。' };
+  if (list.length > 0) return { stage: 'completed', note: '电脑操作会话已完成并获得执行器确认；原始过程请在宿主会话中查看，dsh-bot 只保存脱敏摘要。' };
   return { stage: 'failed', note: '电脑操作会话没有返回结果。请打开对应会话查看宿主详情；本轮不会自动重试。' };
 }
 

@@ -112,3 +112,33 @@ describe('v0.4.1 实验性手动 CUA 协调器（fake host）', () => {
   expect(s.ok).toBe(true); const stop = await c2.stop(s.runId!); expect(stop.ok).toBe(true); await new Promise((r) => setTimeout(r, 20)); const rec = await service.getRun(b2.id, s.runId!); expect(rec.status).toBe('aborted');
  });
 });
+
+// ============================================================
+// v0.4.3：CUA 状态判定回归（DSH 0.4.0-rc.1 真机日志形态）
+// ============================================================
+describe('v0.4.3 CUA 状态判定只采信结构化错误码与最终文本', () => {
+ const rc1Records = (finalText: string, toolTexts: string[] = [], reasoning = '') => [
+  ...toolTexts.map((t, i) => ({ type: 'tool/result', seq: i + 1, data: { message: { role: 'tool', toolCallId: 'call_' + i, content: [{ type: 'text', text: t }] } } })),
+  { type: 'assistant/message', seq: 90, data: { message: { role: 'assistant', content: [...(reasoning ? [{ type: 'reasoning', text: reasoning }] : []), { type: 'text', text: finalText }] } } },
+ ];
+ it('reasoning 里引用提示词的「拒绝/超时/cancelled」不应把成功误判为 denied/timed_out/stopped', async () => {
+  const { statusFromOutput } = await import('../../src/cua/coordinator.js');
+  const reasoning = '用户提示词说：不要绕过用户拒绝或超时，不要自动重试；取消后也不重试。Could be denied or cancelled.';
+  const recs = rc1Records('已通过可访问性定位到 Chrome 地址栏并回车。\nCUA_RESULT: DONE', ['{ dispatched: true, foregroundChanged: true }'], reasoning);
+  const v = statusFromOutput(recs as any);
+  expect(v.stage).toBe('completed');
+ });
+ it('工具结果里的真实拒绝/超时/停止码仍分别判为 denied / timed_out / stopped', async () => {
+  const { statusFromOutput } = await import('../../src/cua/coordinator.js');
+  expect(statusFromOutput(rc1Records('CUA_RESULT: DONE', ['Error: APP_ACCESS_DENIED: 用户拒绝']) as any).stage).toBe('denied');
+  expect(statusFromOutput(rc1Records('CUA_RESULT: DONE', ['Error: SYSTEM_INPUT_APPROVAL_TIMED_OUT']) as any).stage).toBe('timed_out');
+  expect(statusFromOutput(rc1Records('CUA_RESULT: DONE', ['Error: ABORTCancelled']) as any).stage).toBe('stopped');
+ });
+ it('最终文本 CUA_RESULT: NOT_DONE 或缺标记都不算成功；旧扁平形态仍兼容', async () => {
+  const { statusFromOutput } = await import('../../src/cua/coordinator.js');
+  expect(statusFromOutput(rc1Records('未完成。CUA_RESULT: NOT_DONE: 应用未运行') as any).stage).toBe('failed');
+  expect(statusFromOutput(rc1Records('我做完了但没有标记') as any).stage).toBe('failed');
+  expect(statusFromOutput([{ type: 'assistant/message', text: 'CUA_RESULT: DONE' }] as any).stage).toBe('completed');
+  expect(statusFromOutput([] as any).stage).toBe('failed');
+ });
+});

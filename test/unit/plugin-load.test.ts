@@ -162,3 +162,31 @@ describe('面板 API 本地来源守卫', () => {
     expect(isLocalRequest({ headers: {} })).toBe(false);
   });
 });
+
+
+// ============================================================
+// v0.4.3：DSH 0.4.x 的 ToolsService 只有 getAll()，没有 schemas()
+// ============================================================
+describe('v0.4.3 诊断字段 visibleToolNames 兼容 getAll() 宿主', () => {
+  it('宿主只有 getAll() 时，visibleToolNames 仍能列出 bot_/routine_ 工具', () => {
+    const homeDir2 = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-bot-load-043-'));
+    const registered: any[] = [];
+    const ctx: any = {
+      tools: {
+        register(t: any) { registered.push(t); return () => {}; },
+        getAll: () => registered.map((t) => ({ name: t.name })),
+        get: (n: string) => registered.some((t) => t.name === n),
+      },
+      webServer: { register() { return () => {}; } },
+      set: () => {},
+      effect: () => () => {},
+      logger: { info: () => {}, warn: () => {}, error: () => {} },
+    };
+    apply(ctx, { homeDir: homeDir2 });
+    const diag = JSON.parse(fs.readFileSync(path.join(homeDir2, '.plugin-loaded.json'), 'utf8'));
+    expect(Array.isArray(diag.visibleToolNames)).toBe(true);
+    expect(diag.visibleToolNames.length).toBeGreaterThan(0);
+    expect(diag.visibleToolNames.every((n: string) => n.startsWith('bot_') || n.startsWith('routine_'))).toBe(true);
+    expect(diag.visibleToolNames).toContain('bot_list');
+  });
+});
