@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
 
 import type { Context } from '@deepseek-ai/cordis';
 
@@ -518,10 +519,13 @@ function applyInner(ctx: Context, rawConfig?: Partial<BotPluginConfig>): void {
   const settingsStore = new SettingsStore(service.homeDir);
 
   // ---------- 诊断：确认 ctx 上的服务是否就绪 ----------
+  // v0.4.4：从宿主入口包 manifest 读取真实 DSH 版本（排障/反馈摘要都依赖它）。
+  const HOST_VERSION = hostVersion();
   const diag: Record<string, unknown> = {
     loadedAt: new Date().toISOString(),
     pid: process.pid,
     nodeVersion: process.version,
+    ...(HOST_VERSION ? { hostVersion: HOST_VERSION } : {}),
     homeDir: service.homeDir,
     config,
   };
@@ -780,6 +784,7 @@ function applyInner(ctx: Context, rawConfig?: Partial<BotPluginConfig>): void {
     buildDoctorReport({
       homeDir: service.homeDir,
       version: PLUGIN_VERSION,
+      ...(HOST_VERSION ? { hostVersion: HOST_VERSION } : {}),
       expectedTools: EXPECTED_TOOL_COUNT,
       modelProbe: async () => {
         try {
@@ -1045,6 +1050,52 @@ function applyInner(ctx: Context, rawConfig?: Partial<BotPluginConfig>): void {
   (ctx as any).logger?.info?.(
     `[dsh-bot] 已加载：注册 ${regCount} 个工具，数据目录 ${service.homeDir}`,
   );
+}
+
+/**
+ * v0.4.4：探测当前运行中的 DSH Harness 宿主版本。
+ * 插件自己的 package.json 是 dsh-bot 版本，不能用；这里只读取启动当前进程的
+ * @deepseek-ai 宿主入口所属 package.json 的 version（如 dsh-desktop-host / dsh-web-app）。
+ * 不读取用户数据、不联网；独立运行时（测试/CLI）没有宿主包时返回 undefined。
+ */
+function hostVersion(): string | undefined {
+  const readVersion = (pkgPath: string): string | undefined => {
+    try {
+      const j = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+      const v = typeof j?.version === 'string' ? j.version.trim() : '';
+      return v && /^[0-9A-Za-z][0-9A-Za-z.+_-]{0,63}$/.test(v) ? v : undefined;
+    } catch { return undefined; }
+  };
+  try {
+    const marker = '/node_modules/@deepseek-ai/';
+    for (const arg of process.argv.slice(1)) {
+      if (typeof arg !== 'string') continue;
+      const norm = arg.replace(/\\/g, '/');
+      const at = norm.indexOf(marker);
+      if (at >= 0) {
+        const pkgName = norm.slice(at + marker.length).split('/')[0];
+        if (!/^dsh(?:-|$)/.test(pkgName)) continue;
+        const pkgDir = arg.slice(0, at + marker.length) + pkgName;
+        const v = readVersion(path.join(pkgDir, 'package.json'));
+        if (v) return v;
+      }
+      if (/[\\\\/]dsh(?:\.asar)?$/i.test(norm)) {
+        const v = readVersion(path.join(arg, 'package.json'));
+        if (v) return v;
+      }
+    }
+    const entry = process.argv[1];
+    if (entry) {
+      const req = createRequire(path.resolve(entry));
+      for (const name of ['@deepseek-ai/dsh/package.json', '@deepseek-ai/dsh-base/package.json', '@deepseek-ai/dsh-web-app/package.json', '@deepseek-ai/dsh-desktop-host/package.json']) {
+        try {
+          const v = readVersion(req.resolve(name));
+          if (v) return v;
+        } catch { /* try next */ }
+      }
+    }
+  } catch { /* 宿主版本定位失败不影响加载 */ }
+  return undefined;
 }
 
 /** 本插件构建版本：优先环境变量，其次读 package.json（绕开打包路径差异）。 */

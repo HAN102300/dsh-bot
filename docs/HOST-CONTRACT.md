@@ -427,3 +427,10 @@ await ctx.llm.stream({
 - **边界**：`cua-desktop.lock` 是跨实例桌面锁，与 `cua-active.json` 各司其职；后者只用于补记中断 run，不作为锁。工作区快照不能回滚 CUA 外部操作。
 - **浮层主题色岛**：dsh-bot 的 portal 浮层（运行详情 `role="dialog"`、记忆/快照 `c-mm`、通用确认、导入配方、新建 Bot）由 `overlayThemeVars()` 内联挂一套不透明色板；CSS 色岛覆盖 toast 与无角色浮层。玻璃皮肤（如 Wallpaper Engine glass）在 `body` 重声明 `--dsw-alias-bg-layer-*` 时不再影响这些浮层；不修改宿主令牌与壁纸插件。
 - **单条运行记录删除**：`POST /_dsh-bot/runs/delete` 要求 `{botId, runId, confirm:true}`，runId 只允许 `[A-Za-z0-9_-]{1,120}`；响应 `{deleted, runId}`；沿用同源/CSRF 守卫。
+
+
+## v0.4.4 反馈诊断与宿主版本探测（2026-12-29）
+
+- 反馈摘要复用诊断页同一 /doctor 数据源；只取白名单字段：采集时间、插件版本、宿主版本、平台、完整 Node 版本、时区、四项检查状态与摘要（工具注册数/llmReady/路由数、客户端状态、崩溃状态、模型可用 provider 数量）、诊断结论。不复制 report.text、homeDir、路径、用户名、token、provider 名称/账号标识、Bot 数据或运行正文。
+- DSH 宿主版本从启动当前进程的 @deepseek-ai 宿主入口包 manifest 读取：优先 process.argv 中 node_modules/@deepseek-ai/dsh-* 入口所属 package.json，随后 createRequire 回退解析 @deepseek-ai/dsh、dsh-base、dsh-web-app、dsh-desktop-host 的 package.json；只读 version，不联网不读用户数据。独立测试/CLI 无宿主包时省略并在诊断文本标记“DSH 版本未知”，不伪造。
+- 2026-12-29 在 DSH 0.4.0-rc.1 桌面端验证：.plugin-loaded.json hostVersion=0.4.0-rc.1；bot_doctor 首行“dsh-bot 诊断 · 插件 v0.4.4 · DSH v0.4.0-rc.1”。

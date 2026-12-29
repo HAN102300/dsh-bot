@@ -19,9 +19,11 @@ const code = fs.readFileSync(lib, 'utf8');
 const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
 
 const registrations = [];
+const fbOpened = [];
+const fbCopied = [];
 const sandbox = {
-  window: { __ModuleLoader__: { load: (def) => registrations.push(def) } },
-  console, URLSearchParams,
+  window: { __ModuleLoader__: { load: (def) => registrations.push(def) }, __DSH_BOT_FEEDBACK_TEST__: true, open: (u, target, features) => { fbOpened.push({ u, target, features }); } },
+  console, URLSearchParams, URL, navigator: { platform: 'Win32', clipboard: { writeText: async (text) => { fbCopied.push(text); } } },
   document: { createElement: () => ({ setAttribute() {}, textContent: '', style: {} }), head: { appendChild() {} } },
   fetch: async () => ({ ok: true, json: async () => ({ ok: true, value: {} }) }),
 };
@@ -289,6 +291,82 @@ console.log('⑥ 新建 Bot：使用融合宽弹窗（不是旧 FormPanel）');
   check(!directText.includes('每 N 小时') && !directText.includes('0 9 * * *') && !directText.includes('下次 '), '一次性目标不渲染周期/下次时间/cron（即使预填残留 cadence）');
   check(ot.includes('一次性 · 仅手动执行，不设周期。') && ot.includes('不会每天/每周重复跑'), '一次性目标改为仅手动执行说明');
   check(!of.some((n) => n.type === 'button' && n.props?.disabled === true && JSON.stringify(n.children).includes('创建')), '一次性字段完整时可创建（不会被隐藏的周期校验阻挡）');
+}
+
+console.log('⑦ v0.4.4 反馈页签：Star/直达链接、三类型草稿、隐私白名单');
+{
+  const fbFlat = renderMain(baseQueue('feedback', [one], 'bot_a'));
+  const fbText = textOf(fbFlat);
+  check(fbText.includes('反馈与支持') && fbText.includes('用顺手了？帮项目点个 Star'), '渲染反馈页：标题与 Star 支持卡');
+  check(fbText.includes('去 GitHub 点个 Star') && fbText.includes('复制仓库链接'), 'Star 卡有直达仓库与复制链接按钮');
+  check(fbText.includes('快速链接') && fbText.includes('已有问题 / 提 Issue') && fbText.includes('Discussions / 使用求助') && fbText.includes('安全漏洞 · 私密报告'), '快速链接含仓库/issues/discussions/安全私密入口');
+  check(fbText.includes('报告问题') && fbText.includes('功能建议') && fbText.includes('使用求助'), '反馈类型含问题/建议/求助三类');
+  check(fbText.includes('附带环境与诊断摘要（可选）') && fbText.includes('默认不附带') && fbText.includes('不会后台上传'), '诊断摘要默认不附带 + 无后台上传提示');
+  check(fbText.includes('预览 / 编辑 Markdown') && fbText.includes('仅复制 Markdown') && fbText.includes('复制并前往 GitHub'), '本地草稿预览/复制/前往 GitHub 操作齐全');
+  const activeTab = fbFlat.find((n) => n.type === 'button' && n.props?.className?.includes('dsh-bot-c-tab') && JSON.stringify(n.children).includes('反馈'));
+  check(activeTab && activeTab.props.className.includes(' on'), '第五个页签「反馈」在顶部且激活态正确');
+  const linkBtns = fbFlat.filter((n) => typeof n.props?.['aria-label'] === 'string' && n.props['aria-label'].startsWith('在 GitHub 打开：'));
+  check(linkBtns.length === 5, '五个可访问的外部直链按钮');
+  check(!fbFlat.some((n) => n.type === 'a' && /guozhivip|wallpaper/i.test(String(n.props?.href))), '反馈页没有无关硬编码乱链');
+
+  const fb = sandbox.window.__dshBotFeedback;
+  check(!!fb && !!fb.fbBuildMarkdown, '反馈纯函数测试钩子存在');
+  const repo = fb.FEEDBACK_REPO;
+  check(fb.fbAllowedUrl(repo + '/issues') === repo + '/issues', '允许固定仓库 https 链接');
+  check(fb.fbAllowedUrl('http://github.com/HAN102300/dsh-bot') === '', '拒绝非 https');
+  check(fb.fbAllowedUrl('https://evil.example/HAN102300/dsh-bot') === '', '拒绝非 GitHub 域名');
+  check(fb.fbAllowedUrl('https://github.com/HAN102300/dsh-bot-evil') === '', '拒绝同前缀伪造仓库');
+  check(fb.fbAllowedUrl('https://user:pass@github.com/HAN102300/dsh-bot') === '', '拒绝带凭据 URL');
+  const bugUrl = fb.fbTargetUrl('bug', '界面 卡住 & 报错');
+  check(bugUrl.startsWith(repo + '/issues/new?') && bugUrl.includes('template=bug_report.yml') && bugUrl.includes('title='), 'Bug 目标指向 bug_report 模板并编码标题');
+  check(fb.fbTargetUrl('feature', '反馈页').includes('template=feature_request.yml'), 'Feature 目标指向 feature_request 模板');
+  check(fb.fbTargetUrl('question', '怎么装').endsWith('/discussions/new/choose'), '使用求助去 Discussions 而非 Bug Issue');
+  check(fb.fbTargetUrl('security', 'x').endsWith('/security/advisories/new'), '安全报告去私密安全通告');
+  const diag = fb.fbSafeDiagnostics({
+    version: '0.4.4', checkedAt: '2026-12-29T06:00:31.706Z', text: 'secret C:\\Users\\alice token=abc',
+    env: { pluginVersion: '0.4.4', nodeVersion: 'v24.22.3', dshVersion: '0.4.0-rc.1', homeDir: 'C:\\Users\\alice\\.dsh\\bot', token: 'abc', registeredCount: 25, expectedTools: 25 },
+    checks: [
+      { id: 'host', level: 'ok', title: '宿主注册', detail: '25/25 个工具 · llmReady=true · 路由 41 · C:\\Users\\alice\\secret' },
+      { id: 'client', level: 'ok', title: '客户端面板', detail: '最近上报：ok · 版本 0.4.4' },
+      { id: 'crash', level: 'ok', title: '启动崩溃', detail: '没有崩溃记录。' },
+      { id: 'model', level: 'ok', title: '模型', detail: '可用 provider：deepseek-official, workbuddy, zcode-start-plan-acct-secret' },
+    ],
+  });
+  check(diag.includes('- 插件版本：v0.4.4') && diag.includes('- 宿主版本：0.4.0-rc.1') && diag.includes('Win32') && diag.includes('Node v24.22.3'), '诊断摘要含插件/宿主/平台/完整 Node 版本');
+  check(diag.includes('宿主注册：正常（工具 25/25 · llmReady=true · 路由 41）'), '诊断摘要包含与诊断页同源的宿主注册摘要');
+  check(diag.includes('客户端面板：正常') && diag.includes('启动崩溃：正常（没有崩溃记录）') && diag.includes('模型可用性：正常（可用 provider 3 个）'), '诊断摘要包含客户端/崩溃/模型三项检查');
+  check(diag.includes('诊断结论：4/4 项正常（四层均正常）'), '诊断摘要给出四项检查结论');
+  check(!/alice|C:\\|token|secret|homeDir|abc|zcode-start-plan-acct|deepseek-official/.test(diag), '诊断摘要不含用户名/路径/token/诊断原文/provider 账号标识');
+  const warnDiag = fb.fbSafeDiagnostics({ version: '0.4.4', env: { pluginVersion: '0.4.4', registeredCount: 24, expectedTools: 25 }, checks: [{ id: 'host', level: 'warn', detail: '24/25' }, { id: 'client', level: 'ok' }, { id: 'crash', level: 'ok' }, { id: 'model', level: 'warn', detail: '可用 provider：a, b' }] });
+  check(warnDiag.includes('宿主注册：注意（工具 24/25）') && warnDiag.includes('模型可用性：注意（可用 provider 2 个）') && warnDiag.includes('诊断结论：2/4 项正常（有需要注意的项'), '非正常项如实显示注意/结论，不伪装全正常');
+  const formBase = { type: 'bug', title: '允许后卡住', whatHappened: '界面不动', steps: '1. 点反馈 2. 点允许', expected: '正常继续', problem: '', solution: '', alternatives: '', area: '', question: '', tried: '' };
+  const plainDraft = fb.fbBuildMarkdown(formBase, '');
+  check(plainDraft.startsWith('# [Bug] 允许后卡住') && plainDraft.includes('### 发生了什么') && plainDraft.includes('### 复现步骤') && plainDraft.includes('### 期望结果'), 'Bug Markdown 含标题/现象/步骤/期望');
+  check(!plainDraft.includes('环境与诊断摘要'), '不勾诊断时草稿不带环境摘要');
+  const bt = String.fromCharCode(96);
+  const withDiag = fb.fbBuildMarkdown(formBase, diag + ' ' + bt + bt + bt + ' evil');
+  check(withDiag.includes('### 环境与诊断摘要（用户提供）') && withDiag.includes('插件版本：v0.4.4') && !withDiag.includes(bt + bt + bt), '勾选诊断时进入草稿且反引号被清理防破坏围栏');
+  const featureDraft = fb.fbBuildMarkdown({ ...formBase, type: 'feature', title: '反馈页', problem: '找不到入口', solution: '加反馈标签', alternatives: '看 README', area: '界面体验' }, '');
+  check(featureDraft.startsWith('# [Feature] 反馈页') && featureDraft.includes('### 我希望怎么解决') && featureDraft.includes('影响范围') && featureDraft.includes('界面体验'), 'Feature Markdown 字段齐全');
+  const questionDraft = fb.fbBuildMarkdown({ ...formBase, type: 'question', title: '安装问题', question: '怎么安装', tried: '重读 README' }, '');
+  check(questionDraft.startsWith('# [Question] 安装问题') && questionDraft.includes('### 我的问题') && questionDraft.includes('### 已尝试过什么'), 'Question Markdown 字段齐全');
+  const errs = fb.fbValidate({ type: 'bug', title: '', whatHappened: '', steps: '', problem: '', solution: '', question: '' });
+  check(errs.title && errs.whatHappened && errs.steps, 'Bug 必填校验：标题/现象/步骤');
+  check(!fb.fbValidate({ ...formBase }).title, '填写完整时校验通过');
+  const beforeOpen = fbOpened.length;
+  check(fb.fbOpenExternal(repo) === true && fbOpened.length === beforeOpen + 1, '允许的外链调用 window.open');
+  const lastOpen = fbOpened[fbOpened.length - 1];
+  check(lastOpen.u === repo && lastOpen.target === '_blank' && String(lastOpen.features).includes('noopener') && String(lastOpen.features).includes('noreferrer'), '外链使用 _blank + noopener + noreferrer');
+  const beforeBad = fbOpened.length;
+  check(fb.fbOpenExternal('https://evil.example/phish') === false && fbOpened.length === beforeBad, '非法外链绝不调用 window.open');
+  await fb.fbCopyText(plainDraft);
+  check(fbCopied[fbCopied.length - 1] === plainDraft, '草稿通过剪贴板复制且内容一致');
+  const allLinkBtn = fbFlat.filter((n) => n.type === 'button' && typeof n.props?.onClick === 'function');
+  check(allLinkBtn.length >= 6, '反馈页交互按钮可点击（Star/复制/类型/预览/复制草稿）');
+  const segBtns = fbFlat.filter((n) => n.type === 'button' && n.props?.role === 'tab' && ['报告问题', '功能建议', '使用求助'].includes(String(n.children)));
+  check(segBtns.length === 3 && segBtns[0].props['aria-selected'] === 'true', '三类型分段控件有 tab 语义且默认报告问题');
+  check(fbFlat.some((n) => typeof n.props?.className === 'string' && n.props.className.split(/\s+/).includes('dsh-bot-fb-seg')), '反馈类型使用专用分段容器（不复用紧凑 c-seg）');
+  check(segBtns.every((n) => n.props.className.includes('dsh-bot-fb-seg-btn')) && segBtns[0].props.className.includes(' on') && !segBtns[1].props.className.includes(' on'), '专用分段按钮有独立激活态 on');
 }
 
 console.log('');

@@ -80,6 +80,15 @@ describe('buildDoctorReport', () => {
     expect(crash.detail).toContain('boom');
   });
 
+  it('v0.4.4：hostVersion 进入 env.dshVersion 与诊断文本（不传时不伪造）', async () => {
+    const r = await buildDoctorReport({ ...base, homeDir: tmp(), hostVersion: '0.4.0-rc.1' });
+    expect(r.env?.dshVersion).toBe('0.4.0-rc.1');
+    expect(r.text).toContain('DSH v0.4.0-rc.1');
+    const r2 = await buildDoctorReport({ ...base, homeDir: tmp() });
+    expect(r2.env?.dshVersion).toBeUndefined();
+    expect(r2.text).toContain('DSH 版本未知');
+  });
+
   it('工具数不符 → warn，而不是 error', async () => {
     const d = tmp();
     write(d, '.plugin-loaded.json', { registeredCount: 24, registerErrors: [], llmReady: true });

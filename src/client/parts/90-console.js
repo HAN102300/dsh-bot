@@ -13,6 +13,7 @@
           ['runs', '运行记录'],
           ['settings', '设置'],
           ['doctor', '诊断'],
+          ['feedback', '反馈'],
         ];
 
         const cpost = async (path, body) => {
@@ -2546,7 +2547,8 @@
                     h('div', { className: NS + '-c-adv-title' }, '运行环境'),
                     h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0,1fr))', gap: 8, marginTop: 8 } },
                       ...[
-                        ['插件版本', report.env.pluginVersion],
+                        ['插件版本', 'v' + report.env.pluginVersion],
+                        ['DSH 宿主版本', report.env.dshVersion ? 'v' + report.env.dshVersion : '宿主未提供'],
                         ['加载时间', report.env.loadedAt ? cWhen(report.env.loadedAt) : '—'],
                         ['Node', report.env.nodeVersion ?? '—'],
                         ['工具注册', (report.env.registeredCount ?? '—') + ' / ' + (report.env.expectedTools ?? '—')],
@@ -2815,7 +2817,9 @@
                 ? h(ConsoleSettings, { bots, busy })
                 : tab === 'doctor'
                   ? h(ConsoleDoctorWithFunnel)
-                  : null;
+                  : tab === 'feedback'
+                    ? h(FeedbackPageV044)
+                    : null;
 
           return h(
             'div',

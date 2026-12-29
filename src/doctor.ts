@@ -36,6 +36,8 @@ export interface DoctorReport {
   /** v0.4.0：只读运行环境摘要（不含敏感内容，仅诊断用） */
   env?: {
     pluginVersion: string;
+    /** v0.4.4：真实 DSH Harness 宿主版本（从宿主入口包 manifest 读取；仅版本号）。 */
+    dshVersion?: string;
     homeDir: string;
     nodeVersion?: string;
     loadedAt?: string;
@@ -50,6 +52,8 @@ export interface DoctorInput {
   version: string;
   /** 期望的工具数；注册缺失时用来对比 */
   expectedTools: number;
+  /** v0.4.4：宿主 DSH 版本（可选，取不到时省略）。 */
+  hostVersion?: string;
   /** 模型可用性探测（由插件入口注入） */
   modelProbe?: () => Promise<{ level: DoctorLevel; detail: string; hint?: string }>;
 }
@@ -79,6 +83,7 @@ export async function buildDoctorReport(input: DoctorInput): Promise<DoctorRepor
     const j = readJson(loadedPath);
     return {
       pluginVersion: input.version,
+      ...(input.hostVersion ? { dshVersion: String(input.hostVersion) } : {}),
       homeDir: input.homeDir,
       nodeVersion: j?.nodeVersion ? String(j.nodeVersion) : undefined,
       loadedAt: j?.loadedAt ? String(j.loadedAt) : undefined,
@@ -209,7 +214,7 @@ export async function buildDoctorReport(input: DoctorInput): Promise<DoctorRepor
 
   const firstBad = checks.find((c) => c.level !== 'ok');
   const lines = [
-    `dsh-bot 诊断 · 版本 ${input.version} · ${new Date().toISOString()}`,
+    `dsh-bot 诊断 · 插件 v${input.version} · DSH ${input.hostVersion ? 'v' + input.hostVersion : '版本未知'} · ${new Date().toISOString()}`,
     ...checks.map(
       (c) => `[${LEVEL_LABEL[c.level]}] ${c.title}：${c.detail}` + (c.hint ? `\n        下一步：${c.hint}` : ''),
     ),
