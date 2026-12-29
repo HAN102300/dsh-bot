@@ -8038,7 +8038,6 @@ window.__ModuleLoader__.load({
             window.__dshBotFeedback = { FEEDBACK_REPO, FEEDBACK_LINKS, FEEDBACK_TYPES, FEEDBACK_AREAS, fbAllowedUrl, fbTargetUrl, fbSafeDiagnostics, fbValidate, fbBuildMarkdown, fbCopyText, fbOpenExternal };
           }
         } catch { /* test hook only */ }
-
         // ---------- 主面板 + 侧边栏入口（v0.3.7） ----------
         // 侧边栏入口可开关：注册/注销都走 slots 的 disposer，切换立即生效。
         let sidebarDisposer = null;
