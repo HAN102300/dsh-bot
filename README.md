@@ -94,28 +94,35 @@
 
 ## 🖥️ 界面一览
 
-> 以下为 **v0.4.0 的真实运行截图**（同一套界面延续到 v0.4.5）。顶部宣传图与宣传图里的浮层是概念示意图，方便一眼看懂卖点。
+> 以下为 **v0.4.5 的真实运行截图**：概览与反馈页签为当前界面（反馈页签自 v0.4.4 起提供）；运行记录 / 设置 / 诊断沿用同一套界面的旧图。顶部宣传图与宣传图里的浮层是概念示意图，方便一眼看懂卖点。
 
 <table>
   <tr>
     <td width="50%" align="center">
-      <img src="assets/panel-overview.webp" alt="dsh-bot 概览：今日花费、Bot 总数、待处理、调度心跳与运行中的 Bot 卡片" width="100%">
-      <br><sub><b>概览</b> — 花费、待处理、调度心跳一眼看清</sub>
+      <img src="assets/panel-overview.webp" alt="dsh-bot 概览：五个页签（Bot / 运行记录 / 设置 / 诊断 / 反馈）、今日花费、Bot 总数、待处理、调度心跳与运行中的 Bot 卡片" width="100%">
+      <br><sub><b>概览</b> — 花费、待处理、调度心跳一眼看清（五个页签：Bot / 运行记录 / 设置 / 诊断 / 反馈）</sub>
     </td>
     <td width="50%" align="center">
-      <img src="assets/panel-runs.webp" alt="dsh-bot 运行记录：分页列表、成功率、逐轮费用与导出 Markdown" width="100%">
-      <br><sub><b>运行记录</b> — 每轮状态、费用与完整审计，可导出 Markdown</sub>
+      <img src="assets/panel-feedback.webp" alt="dsh-bot 反馈页：Star 支持卡、GitHub 快速链接与报告问题 / 功能建议 / 使用求助本地草稿表单" width="100%">
+      <br><sub><b>反馈</b> — 本地起草问题 / 建议 / 求助，复制后由你亲自前往 GitHub 提交</sub>
     </td>
   </tr>
   <tr>
     <td width="50%" align="center">
+      <img src="assets/panel-runs.webp" alt="dsh-bot 运行记录：分页列表、成功率、逐轮费用与导出 Markdown" width="100%">
+      <br><sub><b>运行记录</b> — 每轮状态、费用与完整审计，可导出 Markdown</sub>
+    </td>
+    <td width="50%" align="center">
       <img src="assets/panel-settings.webp" alt="dsh-bot 设置：通知、仅异常打扰、免打扰时段、每日简报、侧边栏入口与数据" width="100%">
       <br><sub><b>设置</b> — 通知策略、每日简报、界面入口与数据管理</sub>
     </td>
+  </tr>
+  <tr>
     <td width="50%" align="center">
       <img src="assets/panel-doctor.webp" alt="dsh-bot 诊断：首跑漏斗与诊断自检" width="100%">
       <br><sub><b>诊断</b> — 四层自检与首跑漏斗，一键复制诊断文本</sub>
     </td>
+    <td width="50%"></td>
   </tr>
 </table>
 
