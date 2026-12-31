@@ -77,6 +77,37 @@ export const DEFAULT_CONFIG: BotPluginConfig = {
   snapshotEnabled: true,
 };
 
+/**
+ * v0.4.5：线性校验 trustedHosts 项（仅 hostname 或 hostname:port）。
+ * 不用含重叠量词的正则，避免超长手工覆盖配置触发多项式回溯（CodeQL polynomial-redos）。
+ */
+function isSafeTrustedHost(raw: unknown): raw is string {
+  if (typeof raw !== 'string') return false;
+  const value = raw.trim().toLowerCase();
+  if (!value || value.length > 253) return false;
+  let host = value;
+  const colon = value.lastIndexOf(':');
+  if (colon >= 0) {
+    if (colon === 0 || value.indexOf(':') !== colon) return false;
+    const port = value.slice(colon + 1);
+    if (port.length < 1 || port.length > 5) return false;
+    for (let i = 0; i < port.length; i++) {
+      const code = port.charCodeAt(i);
+      if (code < 48 || code > 57) return false;
+    }
+    const portNumber = Number(port);
+    if (!Number.isInteger(portNumber) || portNumber < 1 || portNumber > 65535) return false;
+    host = value.slice(0, colon);
+  }
+  if (!host || host.length > 253 || host.startsWith('.') || host.endsWith('.') || host.includes('..')) return false;
+  for (let i = 0; i < host.length; i++) {
+    const code = host.charCodeAt(i);
+    const allowed = (code >= 97 && code <= 122) || (code >= 48 && code <= 57) || code === 46 || code === 45;
+    if (!allowed) return false;
+  }
+  return true;
+}
+
 /** 规范化配置：补齐缺省值并校验范围 */
 export function normalizeConfig(raw?: Partial<BotPluginConfig>): BotPluginConfig {
   const cfg: BotPluginConfig = { ...DEFAULT_CONFIG, ...(raw ?? {}) };
@@ -133,7 +164,7 @@ export function normalizeConfig(raw?: Partial<BotPluginConfig>): BotPluginConfig
 
   // ⭐ B1：默认 [] = 仅本机；只接受不带协议/路径的 host（可带端口）
   cfg.trustedHosts = Array.isArray(cfg.trustedHosts)
-    ? cfg.trustedHosts.filter((x) => typeof x === 'string' && /^[a-z0-9.-]+(?:\d+)?$/i.test(x.trim().replace(/:\d+$/, ''))).map((x) => x.trim().toLowerCase())
+    ? cfg.trustedHosts.filter(isSafeTrustedHost).map((x) => x.trim().toLowerCase())
     : [];
 
   return cfg;

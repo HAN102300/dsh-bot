@@ -38,7 +38,7 @@ for (const f of files) {
   if (!text.endsWith('\n')) text += '\n';
   body += text;
 }
-body = body.replace(/\n$/, '\n');
+if (!body.endsWith('\n')) body += '\n';
 
 fs.writeFileSync(outFile, banner + '\n' + body);
 const kb = ((banner.length + 1 + body.length) / 1024).toFixed(1);

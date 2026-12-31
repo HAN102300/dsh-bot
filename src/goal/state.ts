@@ -209,11 +209,13 @@ export function createGoal(id: string, input: CreateGoalInput, nowIso: string): 
  * 返回 undefined 表示没识别出节奏（此时目标仍是手动的）。
  */
 export function parseCadence(text: string): string | undefined {
-  const s = text.trim();
+  // v0.4.5：先把所有空白折叠成单个空格，再用无嵌套量词的简单模式匹配。
+  // 旧版 \s*…\s*(…)?\s* 在超长空格输入上可能产生多项式回溯（CodeQL polynomial-redos）。
+  const s = text.trim().replace(/\s+/g, ' ');
 
   // 每 N 小时 / 每隔 N 小时 / 每过 N 小时
   // 「过」是口语里最常见的说法（用户原话就是「每过 4 小时」）
-  const hourly = s.match(/每(?:隔|过)?\s*(\d{1,2})\s*个?\s*小时/);
+  const hourly = s.match(/每(?:隔|过)? ?(\d{1,2}) ?个? ?小时/);
   if (hourly) {
     const n = Number(hourly[1]);
     if (n >= 1 && n <= 23) return `0 */${n} * * *`;
@@ -222,7 +224,7 @@ export function parseCadence(text: string): string | undefined {
   if (/每小时/.test(s)) return '0 * * * *';
 
   // 每 N 分钟
-  const minutely = s.match(/每(?:隔|过)?\s*(\d{1,2})\s*分钟/);
+  const minutely = s.match(/每(?:隔|过)? ?(\d{1,2}) ?分钟/);
   if (minutely) {
     const n = Number(minutely[1]);
     if (n >= 1 && n <= 59) return `*/${n} * * * *`;
@@ -230,7 +232,7 @@ export function parseCadence(text: string): string | undefined {
 
   // 每天早上/上午/下午/晚上 H 点
   const daily = s.match(
-    /每天\s*(?:早上|上午|中午|下午|晚上)?\s*(\d{1,2})\s*[点时](?:\s*(\d{1,2})\s*分)?/,
+    /每天 ?(?:早上|上午|中午|下午|晚上)? ?(\d{1,2}) ?[点时](?: ?(\d{1,2}) ?分)?/,
   );
   if (daily) {
     let h = Number(daily[1]);
@@ -241,7 +243,7 @@ export function parseCadence(text: string): string | undefined {
   }
 
   // 每周一/周几 H 点
-  const weekly = s.match(/每(?:周|星期)([一二三四五六日天])\s*(?:(\d{1,2})\s*[点时])?/);
+  const weekly = s.match(/每(?:周|星期)([一二三四五六日天]) ?(?:(\d{1,2}) ?[点时])?/);
   if (weekly) {
     const map: Record<string, number> = {
       日: 0, 天: 0, 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6,

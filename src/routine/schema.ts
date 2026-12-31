@@ -331,15 +331,52 @@ export function toMeta(r: Routine): RoutineMeta {
  */
 export function interpolate(template: unknown, vars: Record<string, any>): any {
   if (typeof template === 'string') {
-    // 整串就是一个占位符时，保留原始类型（可能返回对象）
-    const whole = template.match(/^\s*\{\{\s*([^{}]+?)\s*\}\}\s*$/);
-    if (whole) {
-      return resolvePath(whole[1], vars);
+    // v0.4.5：手写线性扫描替代含歧义 \s* / 非贪婪的全局正则，避免超长模板触发多项式回溯。
+    const text = template;
+    const len = text.length;
+    const isWs = (ch: string | undefined) => ch !== undefined && ch.trim() === '';
+    let start = 0;
+    let end = len;
+    while (start < end && isWs(text[start])) start++;
+    while (end > start && isWs(text[end - 1])) end--;
+    // 整串恰好是一个占位符时保留原始类型。
+    if (start < end && text.startsWith('{{', start)) {
+      const close = text.indexOf('}}', start + 2);
+      if (close >= 0 && close + 2 === end) {
+        const inner = text.slice(start + 2, close);
+        const expr = inner.trim();
+        if (expr && !inner.includes('{') && !inner.includes('}')) {
+          return resolvePath(expr, vars);
+        }
+      }
     }
-    return template.replace(/\{\{\s*([^{}]+?)\s*\}\}/g, (_m, expr) => {
-      const v = resolvePath(String(expr), vars);
-      return v === undefined || v === null ? '' : String(v);
-    });
+    let out = '';
+    let pos = 0;
+    while (pos < len) {
+      const open = text.indexOf('{{', pos);
+      if (open < 0) {
+        out += text.slice(pos);
+        break;
+      }
+      out += text.slice(pos, open);
+      const close = text.indexOf('}}', open + 2);
+      if (close < 0) {
+        out += text.slice(open);
+        break;
+      }
+      const inner = text.slice(open + 2, close);
+      const expr = inner.trim();
+      if (!expr || inner.includes('{') || inner.includes('}')) {
+        // 不是合法占位符；只推进一个花括号起点，后续仍可识别嵌套在内部的合法占位符。
+        out += '{{';
+        pos = open + 2;
+        continue;
+      }
+      const v = resolvePath(expr, vars);
+      out += v === undefined || v === null ? '' : String(v);
+      pos = close + 2;
+    }
+    return out;
   }
   if (Array.isArray(template)) {
     return template.map((t) => interpolate(t, vars));
@@ -388,29 +425,47 @@ export function evalAssert(expr: string, scope: Record<string, any>): boolean {
     return !evalAssert(trimmed.slice(1), scope);
   }
 
-  // 比较运算
-  const cmp = trimmed.match(
-    /^([a-zA-Z_$][\w.$[\]]*)\s*(===|!==|==|!=|>=|<=|>|<)\s*(.+)$/,
-  );
-  if (cmp) {
-    const [, lhsPath, op, rhsRaw] = cmp;
-    const lhs = resolveExprValue(lhsPath, scope);
-    const rhs = parseLiteral(rhsRaw);
-    switch (op) {
-      case '===':
-      case '==':
-        return lhs === rhs;
-      case '!==':
-      case '!=':
-        return lhs !== rhs;
-      case '>=':
-        return Number(lhs) >= Number(rhs);
-      case '<=':
-        return Number(lhs) <= Number(rhs);
-      case '>':
-        return Number(lhs) > Number(rhs);
-      case '<':
-        return Number(lhs) < Number(rhs);
+  // 比较运算：手写线性扫描（不依赖可能多项式回溯的正则）。
+  const isIdentStart = (code: number) =>
+    (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code === 95 || code === 36;
+  const isPathCode = (code: number) =>
+    isIdentStart(code) || (code >= 48 && code <= 57) || code === 46 || code === 91 || code === 93;
+  const isWsCode = (code: number) => code === 9 || code === 10 || code === 11 || code === 12 || code === 13 || code === 32;
+  if (trimmed.length > 0 && isIdentStart(trimmed.charCodeAt(0))) {
+    let i = 1;
+    while (i < trimmed.length && isPathCode(trimmed.charCodeAt(i))) i++;
+    const lhsPath = trimmed.slice(0, i);
+    let j = i;
+    while (j < trimmed.length && isWsCode(trimmed.charCodeAt(j))) j++;
+    let op = '';
+    for (const candidate of ['===', '!==', '==', '!=', '>=', '<=', '>', '<']) {
+      if (trimmed.startsWith(candidate, j)) {
+        op = candidate;
+        break;
+      }
+    }
+    if (op) {
+      const rhsRaw = trimmed.slice(j + op.length).trim();
+      if (rhsRaw) {
+        const lhs = resolveExprValue(lhsPath, scope);
+        const rhs = parseLiteral(rhsRaw);
+        switch (op) {
+          case '===':
+          case '==':
+            return lhs === rhs;
+          case '!==':
+          case '!=':
+            return lhs !== rhs;
+          case '>=':
+            return Number(lhs) >= Number(rhs);
+          case '<=':
+            return Number(lhs) <= Number(rhs);
+          case '>':
+            return Number(lhs) > Number(rhs);
+          case '<':
+            return Number(lhs) < Number(rhs);
+        }
+      }
     }
   }
 

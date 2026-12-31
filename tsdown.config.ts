@@ -1,7 +1,7 @@
 import { defineConfig } from 'tsdown';
 import fs from 'node:fs';
 import path from 'node:path';
-import { execSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 
 /**
  * 构建插件：
@@ -19,7 +19,7 @@ import { execSync } from 'node:child_process';
 const copyClient = () => {
   // 刀 0：先拼接 parts/*.js → src/client/bundle.js，再复制产物（单源，避免两处编辑）
   try {
-    execSync('node ' + path.resolve('dev/concat-parts.mjs'), { stdio: 'inherit' });
+    execFileSync(process.execPath, [path.resolve('dev/concat-parts.mjs')], { stdio: 'inherit' });
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : String(e);
     console.warn('⚠ concat-parts failed: ' + msg);

@@ -1,4 +1,5 @@
 overrides:
+  zod: '4.6.7'
   '@deepseek-ai/dsh-type-meta': 'file:./vendor/dsh-typert-protocol'
   '@deepseek-ai/dsh-typert-protocol': 'file:./vendor/dsh-typert-protocol'
   '@deepseek-ai/dsh-typert-registry': 'file:./vendor/dsh-typert-registry'

@@ -79,6 +79,8 @@ if (missing.length) {
   process.exit(1);
 }
 
+const mdCell = (s) => String(s ?? '').split('。')[0].replace(/\r?\n/g, ' ').replace(/\\/g, '\\\\').replace(/\|/g, '\\|');
+
 const lines = [
   '# 工具清单',
   '',
@@ -95,13 +97,13 @@ for (const [name, group] of groups) {
     lines.push('', `## ${group}`, '', '| 工具 | 说明 |', '|---|---|');
     lastGroup = group;
   }
-  const desc = String(t.description ?? '').split('。')[0].replace(/\|/g, '\\|');
+  const desc = mdCell(t.description);
   lines.push(`| \`${name}\` | ${desc} |`);
 }
 if (unknown.length) {
   lines.push('', '## 未分组', '', '| 工具 | 说明 |', '|---|---|');
   for (const t of unknown) {
-    lines.push(`| \`${t.name}\` | ${String(t.description ?? '').split('。')[0]} |`);
+    lines.push(`| \`${t.name}\` | ${mdCell(t.description)} |`);
   }
 }
 
