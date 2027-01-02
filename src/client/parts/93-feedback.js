@@ -87,6 +87,10 @@
           if (routes) flags.push('路由 ' + routes[1]);
           if (flags.length) hostLine += '（' + flags.join(' · ') + '）';
           out.push(hostLine);
+          if (env.cuaPresetMode) {
+            out.push('- CUA 预设：' + clean(env.cuaPresetVersion || 'v1', 16) + ' · ' + clean(env.cuaPresetMode, 24) +
+              (typeof env.toolCuaDetected === 'boolean' ? ' · tool-cua ' + (env.toolCuaDetected ? '已探测' : '未探测') : ''));
+          }
           const client = byId.client;
           out.push('- 客户端面板：' + (client ? levelText(client.level) : '未探测'));
           const crash = byId.crash;

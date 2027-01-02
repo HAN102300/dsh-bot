@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import type { BotService } from '../service.js';
-import { BotError, configureToolSideEffects, sideEffectOf, TOOL_SIDE_EFFECTS, type GoalState } from '../types.js';
+import { BotError, configureToolSideEffects, isCuaOnlyBot, sideEffectOf, TOOL_SIDE_EFFECTS, type GoalState } from '../types.js';
 import { createGoal, parseCadence, transitionGoal } from '../goal/state.js';
 import { formatBytes } from '../routine/snapshot.js';
 import { isValidCron } from '../scheduler/cron.js';
@@ -138,6 +138,8 @@ const STATUS_BY_CODE: Record<string, number> = {
   RUN_IN_PROGRESS: 409,
   DRY_RUN_BLOCKED: 409,
   BUDGET_EXCEEDED: 409,
+  NO_USABLE_TOOLS: 409,
+  CUA_REQUIRES_MANUAL: 409,
   TOOL_NOT_ALLOWED: 403,
   // 403 越权
   SANDBOX_VIOLATION: 403,
@@ -689,6 +691,20 @@ export function makeBotApiRoutes(
           return;
         }
         try {
+          // v0.4.6 P0-A：CUA-only Bot 的通用通道是零工具空转；演习也不会调用桌面操作，
+          // 直接明确拒绝并指路，而不是跑一轮假成功。
+          const bot = await service.get(String(body.botId));
+          if (isCuaOnlyBot(bot)) {
+            writeJson(res, 409, {
+              ok: false,
+              code: 'CUA_REQUIRES_MANUAL',
+              message:
+                '这个 Bot 只授权了电脑操作（CUA），不能用通用的「先看看」演习：' +
+                '演习不会调用桌面操作，通用 runner 也没有可用工具。' +
+                '请改用「电脑操作」卡片的「用电脑操作执行…」→「确认并打开会话」手动发起真实运行。',
+            });
+            return;
+          }
           const record = await runAction.run(body.botId, {
             routineId: body.routineId,
             dryRun: true,
@@ -733,6 +749,26 @@ export function makeBotApiRoutes(
         //    这里把三类前置条件都查一遍，一次性说清。
         // 自动化模型切换的说明文案（issue #3）；executedRun 用于在响应里回传。
         let autoSwitched = '';
+        let autoSwitchInfo: { from: string; to: string; note: string } | null = null;
+        // v0.4.6 P0-A：只授权 CUA 的 Bot 不能走通用「执行 / 重跑」——通用 runner 取不到
+        // cua_run_code，会零工具空转并被误记成功。明确阻断并指路「电脑操作」卡片。
+        // 放在模型自检之前，避免为了一个必然不走的通道去改绑定。
+        try {
+          const cuaOnlyBot = await service.get(String(body.botId));
+          if (isCuaOnlyBot(cuaOnlyBot)) {
+            writeJson(res, 409, {
+              ok: false,
+              code: 'CUA_REQUIRES_MANUAL',
+              message:
+                '这个 Bot 只授权了电脑操作（CUA），不能用通用的「执行 / 重跑」：' +
+                '通用 runner 看不到 CUA 工具，会零工具空转。' +
+                '请到「电脑操作」卡片点「用电脑操作执行…」→「确认并打开会话」手动发起真实运行。',
+            });
+            return;
+          }
+        } catch {
+          /* Bot 不存在等错误交给后续 runAction 报 */
+        }
         try {
           const problems: string[] = [];
 
@@ -777,6 +813,11 @@ export function makeBotApiRoutes(
                   `${want}，已自动切换到「${moved.provider}/${moved.model}」` +
                   `（原「${before.provider}/${before.model}」）。` +
                   '如需固定模型，请在面板里重新绑定。';
+                autoSwitchInfo = {
+                  from: `${before.provider}/${before.model}`,
+                  to: `${moved.provider}/${moved.model}`,
+                  note: autoSwitched,
+                };
               } else {
                 problems.push(
                   `${want}（可用：${known.map((p) => p.provider).join(', ')}）`,
@@ -803,6 +844,25 @@ export function makeBotApiRoutes(
             dryRun: false,
             task: body.task,
           });
+          // v0.4.6 P0-A：自动换模型不仅是响应里的瞬态 notice，还要写进运行记录供事后审计。
+          if (autoSwitchInfo && record && typeof record === 'object' && (record as any).id) {
+            try {
+              (record as any).modelSwitch = {
+                from: autoSwitchInfo.from,
+                to: autoSwitchInfo.to,
+                reason: 'bound_model_unavailable',
+                note: autoSwitchInfo.note,
+                at: new Date().toISOString(),
+              };
+              const firstStep = Array.isArray((record as any).steps) ? (record as any).steps[0] : undefined;
+              if (firstStep && firstStep.args && typeof firstStep.args === 'object') {
+                firstStep.args.modelSwitch = autoSwitchInfo.note;
+              }
+              await service.saveRun(record as any);
+            } catch {
+              /* 审计落盘失败不影响本次结果返回 */
+            }
+          }
           // autoSwitched 非空表示执行前自动换过模型，让 UI 能把这件事告诉用户，
           // 而不是默默改了绑定（issue #3）。
           writeJson(res, 200, {
@@ -1366,6 +1426,7 @@ export function makeBotApiRoutes(
                 error: r.error,
                 usage: r.usage,
                 modelFallback: r.steps?.[0]?.args?.modelFallback,
+                modelSwitch: r.modelSwitch?.note,
                 goalAssessment: r.goalAssessment,
                 outputPreview:
                   typeof r.steps?.[0]?.result?.output === 'string'
@@ -1468,6 +1529,7 @@ export function makeBotApiRoutes(
                 snapshotId: r.snapshotId,
                 snapshotIdAfter: r.snapshotIdAfter,
                 modelFallback: (r as any).steps?.[0]?.args?.modelFallback,
+                modelSwitch: r.modelSwitch?.note,
                 status: r.status,
                 trigger: r.trigger,
                 startedAt: r.startedAt,
@@ -2134,10 +2196,12 @@ async function actOnGoal(
   switch (action) {
     case 'set': {
       const existing = await service.getGoal(botId);
-      if (existing && existing.status !== 'achieved' && existing.status !== 'abandoned') {
+      const live = !!existing && existing.status !== 'achieved' && existing.status !== 'abandoned';
+      const replace = body.replace === true;
+      if (live && !replace) {
         throw new BotError(
           'GOAL_ALREADY_EXISTS',
-          `已经在守「${existing.description}」，先处理掉它再设新目标。`,
+          `已经在守「${existing.description}」，先处理掉它再设新目标（面板「调整」保存时会归档旧目标并替换为新目标）。`,
         );
       }
       const desc = String(body.description ?? '');
@@ -2155,6 +2219,13 @@ async function actOnGoal(
         { description: desc, type: goalType, cadence },
         nowIso(),
       );
+      // 替换当前目标：新目标参数已通过校验（非法输入不会动旧目标）。
+      // 旧目标按「被替换」归档而不是静默删除；归档失败会抛错，不会留下两个目标或空档。
+      if (live && replace) {
+        const replacedBy = desc.trim().slice(0, 80);
+        const done = transitionGoal(existing!, 'abandoned', 'human', nowIso());
+        await archiveGoalFor(service, botId, done, `被新目标替换：${replacedBy}`);
+      }
       await service.saveGoal(botId, goal);
       return goal;
     }

@@ -434,3 +434,13 @@ await ctx.llm.stream({
 - 反馈摘要复用诊断页同一 /doctor 数据源；只取白名单字段：采集时间、插件版本、宿主版本、平台、完整 Node 版本、时区、四项检查状态与摘要（工具注册数/llmReady/路由数、客户端状态、崩溃状态、模型可用 provider 数量）、诊断结论。不复制 report.text、homeDir、路径、用户名、token、provider 名称/账号标识、Bot 数据或运行正文。
 - DSH 宿主版本从启动当前进程的 @deepseek-ai 宿主入口包 manifest 读取：优先 process.argv 中 node_modules/@deepseek-ai/dsh-* 入口所属 package.json，随后 createRequire 回退解析 @deepseek-ai/dsh、dsh-base、dsh-web-app、dsh-desktop-host 的 package.json；只读 version，不联网不读用户数据。独立测试/CLI 无宿主包时省略并在诊断文本标记“DSH 版本未知”，不伪造。
 - 2026-12-29 在 DSH 0.4.0-rc.1 桌面端验证：.plugin-loaded.json hostVersion=0.4.0-rc.1；bot_doctor 首行“dsh-bot 诊断 · 插件 v0.4.4 · DSH v0.4.0-rc.1”。
+
+## v0.4.6 CUA 判定与执行可信（2027-01-02 整理，DSH 0.4.0-rc.2 实测）
+
+- **`sessionController.wait().output.records` 的形状**：公开类型 `SessionWaitOutput = { records: readonly SessionHistoryRecord[]; truncated: boolean }`，其中 `SessionHistoryRecord = { type:'event', event: SessionWireEvent }`；`assistantOutput()` 只筛 `assistant/message` 且 append surface 事件，用 `entryFor(event)` 包一层，**最新在前**（`for index = throughSeq; index > afterSeq; index--`），`maxMessages` 只计 assistant/message。`records` 里**没有** `tool/result`。2027-01-01 真机 `run_124fd27b`（session-db5ff83d…）证明：按裸事件读取会让最终 `CUA_RESULT: DONE` 永远看不到，成功被记 `failed/CUA_FAILED`。
+- **判定规则**：先解包 `{type:'event', event}`（兼容旧裸形状）；只取**最终一条含非空 text 块的 assistant/message**（按 `seq` 最大，无 seq 时按输入顺序最后一条）的 `content[].type==='text'`，排除 reasoning/tool-call；最终 text 含 `CUA_RESULT: NOT_DONE` → failed，含 `CUA_RESULT: DONE` → completed，都没有 → fail-closed failed。`tool/result` 的结构化错误（`APP_ACCESS_DENIED`、`APP_ACCESS_TIMEOUT…`、`ASK_CANCELLED` 等）从 `agents.get(sessionId).session.snapshotEvents()` 补充，取不到就降级为通用 failed，不从 reasoning/助手口述猜。
+- **通用 runner 工具视图**：`ctx.tools.getAll()` 在插件根（无会话作用域）返回 13 个查询类宿主工具（`advanced_search` / `extra_search` / `timeline_*` / `team_task_*`），**不含 `cua` / `cua_run_code`**；只授权 CUA 的 Bot 被白名单过滤后 `toolSchemas=0`。v0.4.6 起 `toolSchemas=0` 记 `failed/NO_USABLE_TOOLS`，CUA-only Bot 的 `/run`、`/dry-run` 返回 409 `CUA_REQUIRES_MANUAL` 指路「电脑操作」卡片。
+- **DSH 0.4.1+ 预设**：自定义 preset 需显式挂 `@deepseek-ai/dsh-tool-cua`（`exposedTool:'cua_run_code'`），`hostVersion >= 0.4.1-alpha.1` 且探测到 `cuaTools`/`tool-cua` 才追加；旧宿主不追加未知行；新宿主缺组件时 `HOST_UNAVAILABLE` 明确文案。诊断 `.plugin-loaded.json` / doctor env 新增 `cuaPresetMode`（`legacy-auto` / `tool-cua`）、`cuaPresetVersion`、`toolCuaDetected`。
+- **模型切换审计**：`/run` 执行前自检自动换模型并回写绑定时，除响应 `notice` 外写入 `RunRecord.modelSwitch {from,to,reason,note,at}` 与首步 `args.modelSwitch`；详情弹窗可见。
+- **触发来源**：`buildPanelTask` 显式标注 `trigger=manual/goal/schedule` 与是否 dry-run；手动重跑不再被模型误判为定时巡检。
+- **未真机验证**：新宿主 DSH 0.4.1-alpha.1 的 tool-cua 挂载/授权卡/完成判定仅有纯函数与 fake host 测试；旧宿主 0.4.0-rc.2 回归与 `verify:all` 通过。后续在隔离环境补验后再更新本段。

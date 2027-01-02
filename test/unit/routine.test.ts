@@ -603,7 +603,11 @@ describe('runTask', () => {
     const r = new RoutineRunner({
       service,
       llm: async () => ({ text: '任务完成', usage: zeroUsage() }),
-      tools: { has: () => true, call: async () => ({}) },
+      tools: {
+        has: () => true, call: async () => ({}),
+        // v0.4.6：零工具空转不算成功；本用例验证「有工具但模型直接文本作答」仍可成功
+        list: () => [{ name: 'read', description: 'read', parameters: { type: 'object', properties: {} } }],
+      },
       newId: (p) => `${p}_task`,
       nowIso: () => new Date().toISOString(),
     });
@@ -920,7 +924,10 @@ describe('per-bot 运行互斥', () => {
         await gate; // 挂住第一次运行，制造并发窗口
         return { text: 'ok', usage: zeroUsage() };
       },
-      tools: { has: () => true, call: async () => ({}) },
+      tools: {
+        has: () => true, call: async () => ({}),
+        list: () => [{ name: 'read', description: 'read', parameters: { type: 'object', properties: {} } }],
+      },
       newId: (p) => `${p}_x`,
       nowIso: () => new Date().toISOString(),
     });
@@ -942,7 +949,10 @@ describe('per-bot 运行互斥', () => {
     const runner = new RoutineRunner({
       service,
       llm: async () => ({ text: 'ok', usage: zeroUsage() }),
-      tools: { has: () => true, call: async () => ({}) },
+      tools: {
+        has: () => true, call: async () => ({}),
+        list: () => [{ name: 'read', description: 'read', parameters: { type: 'object', properties: {} } }],
+      },
       newId: (p) => `${p}_x`,
       nowIso: () => new Date().toISOString(),
     });

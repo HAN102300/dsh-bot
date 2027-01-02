@@ -1296,6 +1296,18 @@ export class RoutineRunner {
             '模型只回复了确认语/占位语（如「收到，继续处理」），没有给出可交付的结果或目标评估。' +
             '这不算完成：常驻任务需要一份可引用的事实或结论。',
         };
+      } else if (record.status === 'success' && toolSchemas.length === 0) {
+        // v0.4.6 P0-A：没有工具可用时，模型只能输出说明文字，绝不能把这种「零工具空转」
+        // 记成 success（真实事故 run_4f40ec03：CUA-only Bot 走通用 runner，13 个宿主查询工具
+        // 被 allowedTools 全拦掉 → toolSchemas=0，模型说没工具，面板却显示「一切都好／成功」）。
+        record.status = 'failed';
+        record.error = {
+          code: 'NO_USABLE_TOOLS',
+          message:
+            '本轮模型没有拿到任何可用工具（toolSchemas=0），未执行真实操作，不算完成。' +
+            '请检查 Bot 的能力白名单（allowedTools）是否与宿主实际暴露的工具匹配；' +
+            '只授权 cua / cua_run_code 的 Bot 请用「电脑操作」卡片手动发起。',
+        };
       }
 
       // 可重试故障：INTERNAL（模型桥异常，例如渠道活着但返回 {}）或 EMPTY_OUTPUT。
@@ -1390,7 +1402,7 @@ export class RoutineRunner {
 
     // ⭐ 「守得住」：评估本轮并作用到目标
     const taskOutput = (stepRecord.result as any)?.output;
-    if (typeof taskOutput === 'string' && taskOutput) {
+    if (typeof taskOutput === 'string' && taskOutput && record.error?.code !== 'NO_USABLE_TOOLS') {
       try {
         const cleaned = await this.settleGoal(botId, record, taskOutput);
         if (cleaned !== taskOutput) (stepRecord.result as any).output = cleaned;

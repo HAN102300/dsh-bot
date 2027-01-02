@@ -398,6 +398,17 @@ export interface RunRecord {
     redacted: true;
     note?: string;
   };
+  /**
+   * v0.4.6 P0-A：执行前自检发现绑定模型在当前环境不可用、自动切换并回写绑定时的审计记录。
+   * 只增字段，兼容旧 RunRecord（旧记录没有该字段）。
+   */
+  modelSwitch?: {
+    from: string;
+    to: string;
+    reason: string;
+    note?: string;
+    at?: string;
+  };
 }
 
 // ============================================================
@@ -461,6 +472,24 @@ export const TOOL_SIDE_EFFECTS: Record<string, SideEffect> = {
 /** CUA 工具名（保护名单；未来宿主新增 cua_* 仍按 external 兜底） */
 export function isCuaToolName(toolName: string): boolean {
   return toolName === 'cua' || toolName === 'cua_run_code';
+}
+
+/**
+ * v0.4.6 P0-A：这个 Bot 是否只授权了电脑操作（CUA）？
+ *
+ * 满足：allowComputerUse=true 且 allowedTools 非空、只含 cua / cua_run_code。
+ * 这类 Bot 只能走「电脑操作」卡片的手动受管会话（专用 preset 只暴露 cua_run_code）；
+ * 通用 runner 的工具视图里没有 CUA 工具，点「执行 / 重跑 / 先看看」必然零工具空转。
+ */
+export function isCuaOnlyBot(
+  bot: { capabilities?: Pick<BotCapabilities, 'allowComputerUse' | 'allowedTools'> } | undefined | null,
+): boolean {
+  const caps = bot?.capabilities;
+  if (!caps || caps.allowComputerUse !== true) return false;
+  const allowed = Array.isArray(caps.allowedTools)
+    ? caps.allowedTools.map((x) => String(x).trim()).filter(Boolean)
+    : [];
+  return allowed.length > 0 && allowed.every((name) => isCuaToolName(name));
 }
 
 /** 安全敏感、不允许用户配置降级的工具 */

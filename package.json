@@ -1,6 +1,6 @@
 {
   "name": "@zifeng1023/dsh-bot",
-  "version": "0.4.5",
+  "version": "0.4.6",
   "description": "常驻 AI 队友：记得住、守得住、收得回。默认 dry-run 演习、执行前自动快照、可一键回滚，并支持错峰调度省钱。",
   "repository": {
     "type": "git",
@@ -83,12 +83,13 @@
     "verify:client": "node dev/verify-client.mjs",
     "verify:static": "node dev/check-undefined.mjs",
     "verify:e2e": "node dev/demo-goal-cycle.mjs && node dev/demo-goal-cadence.mjs && node dev/demo-model-binding.mjs",
-    "verify:all": "npm run verify:static && npm run typecheck && npm run test && npm run build && npm run verify:entry && npm run verify:client && npm run verify:v04ui && npm run verify:e2e",
-    "verify:ci": "npm run verify:static && npm run typecheck && npm run test && npm run build && npm run verify:entry && npm run verify:client && npm run verify:v04ui",
+    "verify:all": "npm run verify:static && npm run verify:version && npm run typecheck && npm run test && npm run build && npm run verify:entry && npm run verify:client && npm run verify:v04ui && npm run verify:e2e",
+    "verify:ci": "npm run verify:static && npm run verify:version && npm run typecheck && npm run test && npm run build && npm run verify:entry && npm run verify:client && npm run verify:v04ui",
     "gen:tools": "node dev/gen-tools-doc.mjs",
     "concat": "node dev/concat-parts.mjs",
     "verify:v04ui": "node dev/verify-v04-ui.mjs",
-    "verify:entry": "node dev/verify-entry.mjs"
+    "verify:entry": "node dev/verify-entry.mjs",
+    "verify:version": "node dev/verify-version.mjs"
   },
   "license": "MIT"
 }

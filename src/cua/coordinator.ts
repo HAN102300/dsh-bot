@@ -30,45 +30,265 @@ const ACTIVE_NAME = 'cua-active.json';
 
 /** 运行中模型异常用户文案（内部 code 不直接丢给用户）。 */
 /**
- * v0.4.3 修复：不再对整段 records 做 JSON.stringify 后宽泛正则匹配。
+ * 把宿主 wait()/会话事件里的记录统一成「已提交事件」形状：
+ *   · 当前宿主 SessionWaitOutput：{ type:'event', event: SessionWireEvent }（DSH 0.4.0-rc.2 实测）
+ *   · 旧形状 / 会话原始事件：{ type:'assistant/message' | 'tool/result', seq, data, ... }
  *
- * 真机（DSH 0.4.0-rc.1）回归：模型在 reasoning 里引用系统提示词「不要绕过用户拒绝」，
- * 旧实现扫描了 reasoning 文本里的「拒绝」二字，把一次真实成功（Chrome 地址栏输入并导航到
- * 果汁导航、最终输出 CUA_RESULT: DONE）误判为 denied。
+ * 不能按裸事件直接读：宿主 assistantOutput() 用 entryFor(event) 包了一层 type:'event'，
+ * 且只返回 assistant/message（最新在前）。读错层会让最终文本里的 CUA_RESULT 标记永远看不到。
+ */
+export function normalizeWaitRecords(records: any[]): any[] {
+  const list = Array.isArray(records) ? records : [];
+  const out: any[] = [];
+  for (const entry of list) {
+    if (!entry || typeof entry !== 'object') continue;
+    if (entry.type === 'event' && entry.event && typeof entry.event === 'object') out.push(entry.event);
+    else out.push(entry);
+  }
+  return out;
+}
+
+/**
+ * 从一条 assistant/message 事件里**只取 text 块**，排除 reasoning 与 tool-call。
+ * 旧兼容形态：{ type:'assistant/message', text }。
+ */
+function assistantTextOfEvent(ev: any): string {
+  const message = ev?.data?.message ?? ev?.message;
+  const content = message?.content ?? ev?.data?.content ?? ev?.content;
+  if (Array.isArray(content)) {
+    return content
+      .filter((p: any) => p && p.type === 'text' && typeof p.text === 'string')
+      .map((p: any) => p.text as string)
+      .join('\n');
+  }
+  return typeof ev?.text === 'string' ? ev.text : '';
+}
+
+/**
+ * 从一条 tool/result 事件里提取错误证据。
+ * 当前宿主把错误码放在 data.error.code（如 APP_ACCESS_DENIED / SYSTEM_INPUT_APPROVAL_TIMED_OUT）；
+ * 旧测试/旧适配器的裸事件把 "Error: APP_ACCESS_DENIED" 写在 message.content 文本里。
+ * 只匹配明确的宿主错误标识符，不扫描 reasoning，也不把所有工具 isError 当授权拒绝
+ * （CUA 执行中模型摸索 API 会产生 CODE_RUN_FAILED）。
+ */
+function toolErrorTextOfEvent(ev: any): string {
+  const parts: string[] = [];
+  const err = ev?.data?.error ?? ev?.error;
+  if (err && typeof err === 'object') {
+    if (err.code) parts.push(String(err.code));
+    if (err.name) parts.push(String(err.name));
+    if (err.reason) parts.push(String(err.reason));
+  }
+  const msg = ev?.data?.message ?? ev?.message;
+  const content = msg?.content;
+  if (Array.isArray(content)) {
+    for (const p of content) {
+      if (typeof p === 'string') parts.push(p);
+      else if (p && p.type === 'text' && typeof p.text === 'string') parts.push(p.text);
+    }
+  } else if (typeof content === 'string') {
+    parts.push(content);
+  }
+  if (typeof msg?.text === 'string') parts.push(msg.text);
+  if (typeof ev?.text === 'string') parts.push(ev.text);
+  return parts.join('\n');
+}
+
+/**
+ * v0.4.6 P0-A0：CUA 结果判定只采信两类证据——
+ *   1. 工具结果（tool/result）里的宿主结构化错误标识；
+ *   2. **最终一条含 text 块的 assistant 消息**里的 CUA_RESULT 完成标记（不含 reasoning）。
  *
- * 现在只采信两类证据：
- *   1. 工具结果（tool/result）里的宿主结构化错误码（APP_ACCESS_DENIED 等）——不读 reasoning；
- *   2. 最终 assistant 文本（text 片段，不含 reasoning）里的 CUA_RESULT 完成标记。
- * 兼容旧形态：{ type:'assistant/message', text } 与 rc.1 的 { data:{ message:{ content:[...] } } }。
+ * v0.4.3 曾把旧的整段 JSON.stringify 宽泛匹配改成「结构化解析」，但按裸事件读取，
+ * 而宿主 wait().output.records 实际是 { type:'event', event } 信封且只含 assistant/message，
+ * 导致 assistantTexts / toolTexts 永远为空 → 成功被误判为 failed（run_124fd27b）。
+ * 本版兼容信封与旧裸形状，并按 seq 取最新（宿主返回最新在前，不依赖数组顺序）。
  */
 export function statusFromOutput(records: any[]): { stage: CuaStage; note: string } {
-  const list = Array.isArray(records) ? records : [];
+  const list = normalizeWaitRecords(records);
   const toolTexts: string[] = [];
-  const assistantTexts: string[] = [];
-  for (const r of list) {
-    if (!r || typeof r !== 'object') continue;
-    const content = r?.data?.message?.content;
-    if (Array.isArray(content)) {
-      const joined = content.map((p: any) => (typeof p === 'string' ? p : p?.text ?? '')).join('\n');
-      if (r.type === 'tool/result') toolTexts.push(joined);
-      else if (r.type === 'assistant/message') assistantTexts.push(joined);
-    } else if (typeof r.text === 'string') {
-      if (r.type === 'assistant/message') assistantTexts.push(r.text);
-      else if (r.type === 'tool/result') toolTexts.push(r.text);
+  const assistantTexts: Array<{ key: number; text: string }> = [];
+  list.forEach((ev, order) => {
+    if (!ev || typeof ev !== 'object') return;
+    if (ev.type === 'assistant/message') {
+      const text = assistantTextOfEvent(ev);
+      if (!text.trim()) return;
+      const seq = Number(ev.seq);
+      // 宿主信封带 seq：取最大 seq；旧形态无 seq 时按输入顺序取最后一条。
+      assistantTexts.push({ key: Number.isFinite(seq) ? seq : order, text });
+    } else if (ev.type === 'tool/result') {
+      const text = toolErrorTextOfEvent(ev);
+      if (text) toolTexts.push(text);
     }
-  }
+  });
   const toolBlob = toolTexts.join('\n');
-  const assistantBlob = assistantTexts.join('\n');
+  const assistantBlob = assistantTexts.map((a) => a.text).join('\n');
+  const finalAssistant = assistantTexts.reduce<{ key: number; text: string } | null>(
+    (best, cur) => (best === null || cur.key >= best.key ? cur : best),
+    null,
+  );
+  const finalText = finalAssistant?.text ?? '';
   const allText = toolBlob + '\n' + assistantBlob;
   // 宿主结构化错误码只可能来自工具结果（或旧形态的扁平记录），不在模型推理文本里找关键词。
   if (/APP_ACCESS_DENIED|APP_APPROVAL_UNAVAILABLE|ASK_CANCELLED|user denied/i.test(toolBlob)) return { stage: 'denied', note: '你在授权卡中拒绝了应用/输入访问，本轮未执行且不会重试。' };
   if (/APP_ACCESS_TIMED_OUT|SYSTEM_INPUT_APPROVAL_TIMED_OUT|\btimed out\b/i.test(toolBlob)) return { stage: 'timed_out', note: '等待你授权超时，本轮未执行且不会重试。' };
   if (/MODEL_DOES_NOT_SUPPORT_IMAGES/i.test(allText)) return { stage: 'failed', note: '当前模型不能接收截图，请改用支持图片输入的模型后再试。' };
   if (/ABORTED|ABORTCancelled|CANCELLED/i.test(toolBlob)) return { stage: 'stopped', note: '本轮已停止。' };
-  if (/CUA_RESULT\s*:\s*NOT_DONE/i.test(assistantBlob)) return { stage: 'failed', note: '执行器报告任务未完成（例如应用未运行或无法操作），本轮不计为成功；详情见宿主会话，不自动重试。' };
-  if (!/CUA_RESULT\s*:\s*DONE/i.test(assistantBlob)) return { stage: 'failed', note: '电脑操作会话已结束，但没有收到明确的任务完成确认；dsh-bot 不把它计为成功，请打开宿主会话核对。' };
+  if (/CUA_RESULT\s*:\s*NOT_DONE/i.test(finalText)) return { stage: 'failed', note: '执行器报告任务未完成（例如应用未运行或无法操作），本轮不计为成功；详情见宿主会话，不自动重试。' };
+  if (!/CUA_RESULT\s*:\s*DONE/i.test(finalText)) return { stage: 'failed', note: '电脑操作会话已结束，但没有收到明确的任务完成确认；dsh-bot 不把它计为成功，请打开宿主会话核对。' };
   if (list.length > 0) return { stage: 'completed', note: '电脑操作会话已完成并获得执行器确认；原始过程请在宿主会话中查看，dsh-bot 只保存脱敏摘要。' };
   return { stage: 'failed', note: '电脑操作会话没有返回结果。请打开对应会话查看宿主详情；本轮不会自动重试。' };
+}
+
+// ============================================================
+// v0.4.6 P0-C：宿主 CUA 预设能力判定（纯函数，便于单测）
+// ============================================================
+
+/** 新宿主（DSH 0.4.1-alpha.1+）需要手动挂载 @deepseek-ai/dsh-tool-cua 的分界线 */
+export const TOOL_CUA_MIN_HOST_VERSION = '0.4.1-alpha.1';
+export type CuaPresetMode = 'legacy-auto' | 'tool-cua';
+
+export interface HostCuaProbe {
+  /** 宿主入口包版本（hostVersion()；未知时传 undefined） */
+  hostVersion?: string;
+  /** 运行环境中是否探测到 cuaTools 新服务（dsh-cua 0.4.1+ 提供）；undefined = 未探测 */
+  hasCuaToolsService?: boolean;
+  /** 是否确认 @deepseek-ai/dsh-tool-cua 可被解析/挂载；undefined = 未探测 */
+  toolCuaResolvable?: boolean;
+}
+
+export interface HostCuaPlan {
+  mode: CuaPresetMode;
+  /** 是否在 dsh-bot-cua-v1 的 plugins 中追加 tool-cua 行 */
+  addToolCua: boolean;
+  versionNewEnough: boolean;
+  /** 诊断字段：是否探测到 tool-cua 组件（cuaTools 服务或显式包解析） */
+  toolCuaDetected: boolean;
+  /** 当前宿主是否具备运行 CUA 预设的条件；false 时由 coordinator 报明确 hostError */
+  available: boolean;
+  reason: string;
+  hostError?: string;
+}
+
+function parseSemver(v?: string): { major: number; minor: number; patch: number; pre: string[] } | null {
+  const m = String(v ?? '').trim().replace(/^v/i, '').match(/^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/);
+  if (!m) return null;
+  return { major: Number(m[1]), minor: Number(m[2]), patch: Number(m[3]), pre: m[4] ? m[4].split('.') : [] };
+}
+
+/** 语义化版本比较（semver 优先级）：a < b 返回 -1；无效/缺失按最低处理 */
+export function compareSemver(a?: string, b?: string): number {
+  const pa = parseSemver(a); const pb = parseSemver(b);
+  if (!pa && !pb) return 0;
+  if (!pa) return -1;
+  if (!pb) return 1;
+  for (const k of ['major', 'minor', 'patch'] as const) {
+    if (pa[k] !== pb[k]) return pa[k] < pb[k] ? -1 : 1;
+  }
+  if (!pa.pre.length && !pb.pre.length) return 0;
+  if (!pa.pre.length) return 1; // 正式版 > 预发布
+  if (!pb.pre.length) return -1;
+  for (let i = 0; i < Math.max(pa.pre.length, pb.pre.length); i++) {
+    const x = pa.pre[i]; const y = pb.pre[i];
+    if (x === undefined) return -1;
+    if (y === undefined) return 1;
+    const nx = /^\d+$/.test(x); const ny = /^\d+$/.test(y);
+    if (nx && ny) { const d = Number(x) - Number(y); if (d !== 0) return d < 0 ? -1 : 1; }
+    else if (nx !== ny) return nx ? -1 : 1;
+    else if (x !== y) return x < y ? -1 : 1;
+  }
+  return 0;
+}
+
+export function hostVersionAtLeast(version: string | undefined, min: string): boolean {
+  return parseSemver(version) !== null && compareSemver(version, min) >= 0;
+}
+
+/**
+ * 决定 dsh-bot-cua-v1 走哪条 CUA 挂载路径：
+ *   · 旧宿主（< 0.4.1-alpha.1 或版本未知）：legacy-auto，不追加 tool-cua 行（旧 dsh-cua 自动注入）；
+ *   · 新宿主（>= 0.4.1-alpha.1）：追加 tool-cua（exposedTool: cua_run_code）；
+ *     明确探测到缺 tool-cua / cuaTools 时不追加未知插件行，并返回可展示的 hostError，绝不静默 READY。
+ */
+export function planHostCuaPreset(probe: HostCuaProbe): HostCuaPlan {
+  const version = String(probe.hostVersion ?? '').trim();
+  const versionNewEnough = hostVersionAtLeast(version, TOOL_CUA_MIN_HOST_VERSION);
+  if (!versionNewEnough) {
+    return {
+      mode: 'legacy-auto',
+      addToolCua: false,
+      versionNewEnough: false,
+      toolCuaDetected: probe.toolCuaResolvable === true,
+      available: true,
+      reason: version
+        ? `宿主 ${version} < ${TOOL_CUA_MIN_HOST_VERSION}：走旧 dsh-cua 自动注入路径`
+        : '宿主版本未知：保守走旧 dsh-cua 自动注入路径',
+    };
+  }
+  const missing = probe.toolCuaResolvable === false || probe.hasCuaToolsService === false;
+  const confirmed = probe.toolCuaResolvable === true || probe.hasCuaToolsService === true;
+  if (missing || !confirmed) {
+    return {
+      mode: 'tool-cua',
+      addToolCua: false,
+      versionNewEnough: true,
+      toolCuaDetected: probe.toolCuaResolvable === true,
+      available: false,
+      reason: missing
+        ? '新宿主缺少 dsh-tool-cua / cuaTools：不追加未知插件行，状态明确不可用'
+        : '新宿主未能确认 dsh-tool-cua / cuaTools 可用：不盲目追加未知插件行，状态明确不可用',
+      hostError:
+        missing
+          ? '宿主 CUA 预设组件不可用（缺 dsh-tool-cua）：当前 DSH ' + version +
+            ' 需要 @deepseek-ai/dsh-tool-cua 才能向专用 preset 挂载 cua_run_code。' +
+            '请更新 dsh-bot / 检查宿主电脑操作开关与安装完整性。'
+          : '宿主 CUA 预设组件不可用：无法确认当前 DSH ' + version +
+            ' 是否提供 @deepseek-ai/dsh-tool-cua / cuaTools 服务；为避免挂载 broken 预设，未启用电脑操作。' +
+            '请检查宿主电脑操作开关与安装完整性。',
+    };
+  }
+  return {
+    mode: 'tool-cua',
+    addToolCua: true,
+    versionNewEnough: true,
+    toolCuaDetected: true,
+    available: true,
+    reason: `宿主 ${version} >= ${TOOL_CUA_MIN_HOST_VERSION}：preset 显式挂载 @deepseek-ai/dsh-tool-cua（exposedTool: cua_run_code）`,
+  };
+}
+
+/** 专用 preset 的人设/边界提示（工具仅为 cua_run_code，不允许 shell/fs/network） */
+const CUA_PERSONA_PREFIX =
+  '你是 dsh-bot 的电脑操作执行器。只使用本轮允许的电脑操作工具完成用户的桌面任务。**只对 cua.listApps() 中 isRunning:true 的应用调用 cua.getApp；严禁对 isRunning:false 的应用调用 getApp 或尝试启动它（rc.4 的 Windows 启动路径可能卡死 DSH）。若需要未运行的应用，立即停下并报告“应用未运行”，不要尝试启动。**不要尝试访问命令行、文件系统或网络，不要发送消息、付款或修改安全设置。需要应用访问或系统输入授权时由宿主向用户弹卡；用户拒绝、超时或停止后立即终止，不重试不绕过。完成后用简洁中文报告结果；不要声称回滚了桌面操作。最终回答最后一行必须单独写 CUA_RESULT: DONE（只有确实完成全部任务才可写）或 CUA_RESULT: NOT_DONE: 简短原因（未完成、应用未运行或无法操作）；不要伪造完成。';
+
+/** 按宿主能力计划构造 dsh-bot-cua-v1 的 plugins 数组（纯函数） */
+export function buildCuaPresetPlugins(plan: HostCuaPlan): any[] {
+  const plugins: any[] = [
+    { id: 'persona', name: '@deepseek-ai/dsh-persona', config: { prefix: CUA_PERSONA_PREFIX, complete: true, includeRuntimeContext: false } },
+    { id: 'latest-reminder', name: '@deepseek-ai/dsh-latest-reminder' },
+  ];
+  if (plan.addToolCua) {
+    // 新宿主：tool-cua 提供工具/指引/可选 computer-use 技能；standalone 自定义 preset 用默认 cua_run_code，
+    // 不能改成 exposedTool:'cua'（那是 PTC run_code 模式）。native allow 继续过滤，模型仍只见 cua_run_code。
+    plugins.push({ id: 'tool-cua', name: '@deepseek-ai/dsh-tool-cua', config: { exposedTool: 'cua_run_code' } });
+  }
+  plugins.push(
+    { id: 'tool-registry-native', name: '@deepseek-ai/dsh-tool-registry-native', config: { allow: ['cua_run_code'] } },
+    { id: 'compaction', name: 'cordis:group', group: true, isolate: { compaction: true }, config: [{ id: 'compaction-basic', name: '@deepseek-ai/dsh-compaction-basic' }, { id: 'command-compact', name: '@deepseek-ai/dsh-command-compact' }] },
+  );
+  return plugins;
+}
+
+export interface CuaCoordinatorOptions {
+  ctx: any;
+  service: BotService;
+  newId: (prefix: string) => string;
+  nowIso?: () => string;
+  getCostCtx?: () => { pricing?: any; freeModels?: string[] };
+  /** v0.4.6 P0-C：宿主版本（index.ts 的 hostVersion() 探测结果）；未知按旧宿主保守处理 */
+  hostVersion?: string;
+  /** 测试/诊断用：覆盖运行时能力探测结果 */
+  hostCuaProbe?: { hasCuaToolsService?: boolean; toolCuaResolvable?: boolean };
 }
 
 export class CuaCoordinator {
@@ -76,10 +296,38 @@ export class CuaCoordinator {
   private hostInit: Promise<void> | null = null;
   private hostReady = false;
   private hostError = '';
+  private cuaPlan: HostCuaPlan | null = null;
   private presets: any; private sc: any; private agents: any; private projections: any; private ctx: any;
-  constructor(private opts: { ctx: any; service: BotService; newId: (prefix: string) => string; nowIso?: () => string; getCostCtx?: () => { pricing?: any; freeModels?: string[] } }) { this.ctx = opts.ctx; }
+  constructor(private opts: CuaCoordinatorOptions) { this.ctx = opts.ctx; }
 
   private svc(name: string): any { try { return typeof this.ctx?.get === 'function' ? this.ctx.get(name) : (this.ctx as any)?.[name]; } catch { return undefined; } }
+  /** v0.4.6 P0-C：按宿主版本 + 运行时服务探测决定 CUA 预设挂载路径（惰性计算，便于先拿到服务再判定） */
+  private computeCuaPlan(): HostCuaPlan {
+    if (this.cuaPlan) return this.cuaPlan;
+    const override = this.opts.hostCuaProbe;
+    const hasCuaToolsService = override?.hasCuaToolsService !== undefined
+      ? override.hasCuaToolsService
+      : Boolean(this.svc('cuaTools'));
+    this.cuaPlan = planHostCuaPreset({
+      hostVersion: this.opts.hostVersion,
+      hasCuaToolsService,
+      ...(override?.toolCuaResolvable !== undefined ? { toolCuaResolvable: override.toolCuaResolvable } : {}),
+    });
+    return this.cuaPlan;
+  }
+  /** v0.4.6 P0-C：诊断字段（白名单非敏感，写入 .plugin-loaded.json / doctor.env） */
+  cuaDiagnostics() {
+    const plan = this.computeCuaPlan();
+    return {
+      cuaPresetVersion: 'v1',
+      cuaPresetMode: plan.mode,
+      toolCuaDetected: plan.toolCuaDetected,
+      hostVersion: this.opts.hostVersion ?? null,
+      hostReady: this.hostReady,
+      hostError: this.hostError || null,
+      reason: plan.reason,
+    };
+  }
   private now() { return (this.opts.nowIso ?? (() => new Date().toISOString()))(); }
   private get lockPath() { return path.join(this.opts.service.homeDir, LOCK_NAME); }
   private get activePath() { return path.join(this.opts.service.homeDir, ACTIVE_NAME); }
@@ -90,26 +338,37 @@ export class CuaCoordinator {
     this.hostInit = (async () => {
       this.presets = this.svc('agentPresets'); this.sc = this.svc('sessionController'); this.agents = this.svc('agents'); this.projections = this.svc('sessionProjections');
       if (!this.presets?.register || !this.sc?.create || !this.agents?.get) { this.hostError = '当前 DSH 版本没有提供受管会话接口（需要 DSH 0.3.0-rc.4 或更新版本）。'; return; }
+      const plan = this.computeCuaPlan();
+      if (!plan.available) {
+        // 新宿主但明确缺 dsh-tool-cua / cuaTools：不注册必然 broken 的 preset，也不静默 READY。
+        this.hostReady = false;
+        this.hostError = plan.hostError || '宿主 CUA 预设组件不可用（缺 dsh-tool-cua）';
+        return;
+      }
       try {
         try {
           await this.presets.register({
             id: PRESET_ID,
             name: 'dsh-bot 电脑操作（实验性，仅手动）',
             description: 'dsh-bot 的受限电脑操作执行器：仅宿主电脑操作，不提供 shell/文件/网络等其他工具。',
-            plugins: [
-              { id: 'persona', name: '@deepseek-ai/dsh-persona', config: { prefix: '你是 dsh-bot 的电脑操作执行器。只使用本轮允许的电脑操作工具完成用户的桌面任务。**只对 cua.listApps() 中 isRunning:true 的应用调用 cua.getApp；严禁对 isRunning:false 的应用调用 getApp 或尝试启动它（rc.4 的 Windows 启动路径可能卡死 DSH）。若需要未运行的应用，立即停下并报告“应用未运行”，不要尝试启动。**不要尝试访问命令行、文件系统或网络，不要发送消息、付款或修改安全设置。需要应用访问或系统输入授权时由宿主向用户弹卡；用户拒绝、超时或停止后立即终止，不重试不绕过。完成后用简洁中文报告结果；不要声称回滚了桌面操作。最终回答最后一行必须单独写 CUA_RESULT: DONE（只有确实完成全部任务才可写）或 CUA_RESULT: NOT_DONE: 简短原因（未完成、应用未运行或无法操作）；不要伪造完成。', complete: true, includeRuntimeContext: false } },
-              { id: 'latest-reminder', name: '@deepseek-ai/dsh-latest-reminder' },
-              { id: 'tool-registry-native', name: '@deepseek-ai/dsh-tool-registry-native', config: { allow: ['cua_run_code'] } },
-              { id: 'compaction', name: 'cordis:group', group: true, isolate: { compaction: true }, config: [{ id: 'compaction-basic', name: '@deepseek-ai/dsh-compaction-basic' }, { id: 'command-compact', name: '@deepseek-ai/dsh-command-compact' }] },
-            ],
+            plugins: buildCuaPresetPlugins(plan),
           });
         } catch (e: any) {
           // 插件热重载可能遗留同名进程内定义；若可解析且未损坏则复用。
           const info = await this.presets.resolve?.(PRESET_ID).catch?.(() => null);
-          if (!info || info.broken) throw e;
+          if (!info || info.broken) {
+            if (plan.addToolCua) throw new Error('宿主 CUA 预设组件不可用（缺 dsh-tool-cua）：' + String(e?.message ?? e));
+            throw e;
+          }
         }
         const info = await this.presets.resolve?.(PRESET_ID);
-        if (info && info.broken) throw new Error('专用电脑操作 preset 加载失败：' + String(info.broken));
+        if (info && info.broken) {
+          throw new Error(
+            plan.addToolCua
+              ? '宿主 CUA 预设组件不可用（缺 dsh-tool-cua）：' + String(info.broken)
+              : '专用电脑操作 preset 加载失败：' + String(info.broken),
+          );
+        }
         this.hostReady = true; this.hostError = '';
       } catch (e: any) { this.hostReady = false; this.hostError = String(e?.message ?? e); }
     })();
@@ -265,6 +524,24 @@ export class CuaCoordinator {
     } catch { return { inputTokens: 0, outputTokens: 0, cacheHitTokens: 0, cacheMissTokens: 0, reasoningTokens: 0, costCny: undefined, costKind: 'unknown', costNote: '电脑操作由宿主受管会话执行，未取回 token 计量；费用未知。' }; }
   }
 
+  /**
+   * v0.4.6 P0-A0：wait().output.records 只含 assistant/message；授权拒绝/超时等结构化错误在
+   * tool/result 事件里。优先从当前会话快照取；取不到就返回空数组（由 statusFromOutput 降级为通用 failed）。
+   */
+  private toolResultEvents(sessionId: string): any[] {
+    try {
+      const live = this.agents?.get?.(sessionId);
+      const session = live?.session;
+      if (!session) return [];
+      const events = typeof session.snapshotEvents === 'function'
+        ? session.snapshotEvents()
+        : (Array.isArray((session as any).events) ? (session as any).events : []);
+      return Array.isArray(events) ? events.filter((e: any) => e && e.type === 'tool/result') : [];
+    } catch {
+      return [];
+    }
+  }
+
   private async monitor(a: CuaActive): Promise<void> {
     let lastUsage: RunUsage | undefined; let reason = 'idle'; let output: any = null;
     try {
@@ -292,7 +569,9 @@ export class CuaCoordinator {
     if (a.done) return;
     if (a.controller.signal.aborted) { await this.finalize(a, 'stopped'); return; }
     const records = Array.isArray(output?.records) ? output.records : [];
-    const verdict = statusFromOutput(records);
+    // output.records 只有 assistant/message；把会话里的 tool/result 事件一并交给判定函数，
+    // 供 denied / timed_out / stopped 的结构化错误码使用（拿不到时不影响完成标记判定）。
+    const verdict = statusFromOutput([...records, ...this.toolResultEvents(a.sessionId)]);
     await this.finalize(a, verdict.stage, verdict.note, lastUsage);
   }
 

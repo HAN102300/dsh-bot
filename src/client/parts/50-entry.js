@@ -66,6 +66,13 @@ window.__ModuleLoader__.load({
           return fmtCny(c);
         };
 
+        // 列表行用的紧凑成本：完整原因（costNote）可能是一整句话，只放 title / 详情里，
+        // 行内显示「未知」即可——否则会把同一行的状态与时间挤到逐字换行。
+        const fmtCostShort = (usage) => {
+          const full = fmtCost(usage);
+          return full.startsWith('未知（') ? '未知' : full;
+        };
+
         const fmtAgo = (iso) => {
           if (!iso) return '从未';
           const ms = Date.now() - Date.parse(iso);
@@ -113,4 +120,3 @@ window.__ModuleLoader__.load({
                   : LABEL_3;
 
         const goalTypeText = (t) => (t === 'standing' ? '常驻守护' : '一次性');
-

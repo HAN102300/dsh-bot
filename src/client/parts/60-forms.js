@@ -90,7 +90,8 @@
           const [role, setRole] = React.useState(prefill.role ?? '');
           const [goal, setGoal] = React.useState(prefill.goal ?? '');
           const [note, setNote] = React.useState('');
-          const [desc, setDesc] = React.useState('');
+          // 「调整」目标时回填当前描述；新建时 prefill.goal 为空。
+          const [desc, setDesc] = React.useState(prefill.goal ?? '');
           const [type, setType] = React.useState(prefill.goalType ?? 'one-shot');
           // ⭐ 执行节奏：这一栏决定「持续任务」会不会真的自动跑
           const [cadence, setCadence] = React.useState(prefill.cadence ?? '');
@@ -145,6 +146,7 @@
                 description: desc.trim(),
                 goalType: type,
                 cadence: resolvedCadence(),
+                ...(form.replace === true ? { replace: true } : {}),
               });
             } else if (form.kind === 'unblock') {
               onSubmit('goalUnblock', { note: note.trim() });
@@ -172,7 +174,9 @@
 
           const title =
             form.kind === 'goal'
-              ? `给「${form.botName}」设目标`
+              ? form.replace === true
+                ? `调整「${form.botName}」的目标`
+                : `给「${form.botName}」设目标`
               : form.kind === 'unblock'
                 ? '你是怎么解决的？（可选，会记进目标进展）'
                 : form.kind === 'giveup'
@@ -240,6 +244,14 @@
                   onEnter: submit,
                   autoFocus: form.kind === 'goal',
                 })
+              : null,
+
+            form.kind === 'goal' && form.replace === true
+              ? h(
+                  'div',
+                  { style: { fontSize: 11, lineHeight: '18px', color: LABEL_3, marginTop: 6 } },
+                  '保存后会归档当前目标（可在目标史里查看），新目标从现在开始生效。',
+                )
               : null,
 
             form.kind === 'reject' ||
@@ -502,7 +514,7 @@
               h(
                 Btn,
                 { kind: 'primary', onClick: submit, disabled: busy },
-                form.kind === 'reject' ? '驳回' : '确定',
+                form.kind === 'reject' ? '驳回' : form.kind === 'goal' && form.replace === true ? '保存并替换' : '确定',
               ),
             ),
           );
@@ -597,4 +609,3 @@
             children,
           );
         }
-

@@ -434,19 +434,41 @@ function nowIso(): string {
  *   2. 有活目标 → 让 Bot 推进这个目标（这是「守得住」的核心）
  *   3. 没有目标但有职责 → 按职责做一轮
  */
-function buildPanelTask(
+export function buildPanelTask(
   bot: { name: string; role: string },
   goal: { description: string; status: string; progress?: string; nextStep?: string; type?: string } | undefined,
   routines: Array<{ name: string }>,
   explicitTask?: string,
+  opts?: { trigger?: string; dryRun?: boolean },
 ): string {
+  // v0.4.6 P0-A：明确告诉模型本轮是谁触发的、是演习还是真实执行。
+  // 之前手动重跑与定时推进共用同一段文案，模型把手动执行误判为定时巡检并据此拒做。
+  const trigger = opts?.trigger ?? 'manual';
+  const dryRun = opts?.dryRun === true;
+  const context: string[] = [];
+  if (trigger === 'goal') {
+    context.push(`【本轮触发】目标节奏自动推进（trigger=goal），请按目标要求实际检查并推进。`);
+  } else if (trigger === 'schedule') {
+    context.push(`【本轮触发】定时流程（trigger=schedule），请按流程步骤执行。`);
+  } else {
+    context.push(
+      `【本轮触发】用户在面板手动发起（trigger=${trigger}）——这不是定时巡检，也不是后台自动推进；` +
+        `请不要以「本轮是定时推进提示」为由拒绝，按下方任务实际执行。`,
+    );
+  }
+  if (dryRun) {
+    context.push(`【演习】本轮是 dry-run，不会产生真实副作用，也不会调用电脑操作；请如实说明检查结果，不要声称已经执行。`);
+  }
+
   if (explicitTask && String(explicitTask).trim()) {
-    return String(explicitTask).trim();
+    return [...context, '', String(explicitTask).trim()].join('\n');
   }
 
   // ⭐ 有活目标：这一轮的意义就是推进目标
   if (goal && (goal.status === 'active' || goal.status === 'blocked')) {
     const lines = [
+      ...context,
+      '',
       `请推进你正在守的目标：${goal.description}`,
       ``,
       `当前进展：${goal.progress || '尚未开始'}`,
@@ -476,6 +498,8 @@ function buildPanelTask(
 
   // 没有目标：按职责做一轮
   const lines = [
+    ...context,
+    '',
     `你的职责是：${bot.role}`,
     ``,
     `请按这个职责做一次实际的检查或工作，然后报告你做了什么、发现了什么。`,
@@ -636,7 +660,18 @@ function applyInner(ctx: Context, rawConfig?: Partial<BotPluginConfig>): void {
   } catch { /* 覆盖层坏了不影响默认配置 */ }
 
   // v0.4.1 实验性手动 CUA 协调器（用户 2026-12-21 授权）；host 服务缺失时只报告不可用，不影响插件加载。
-  const cuaCoordinator = new CuaCoordinator({ ctx, service, newId, nowIso: () => new Date().toISOString(), getCostCtx: () => ({ pricing: runtimeCfg.pricing, freeModels: runtimeCfg.freeModels }) });
+  const cuaCoordinator = new CuaCoordinator({
+    ctx, service, newId, nowIso: () => new Date().toISOString(),
+    getCostCtx: () => ({ pricing: runtimeCfg.pricing, freeModels: runtimeCfg.freeModels }),
+    ...(HOST_VERSION ? { hostVersion: HOST_VERSION } : {}),
+  });
+  // v0.4.6 P0-C：CUA 预设挂载模式写进诊断标记（白名单非敏感字段）
+  try {
+    const cd = cuaCoordinator.cuaDiagnostics();
+    diag.cuaPresetVersion = cd.cuaPresetVersion;
+    diag.cuaPresetMode = cd.cuaPresetMode;
+    diag.toolCuaDetected = cd.toolCuaDetected;
+  } catch { /* 诊断失败不影响加载 */ }
 
   let llmImpl: LlmInvoker = llmFallback;
 
@@ -946,7 +981,7 @@ function applyInner(ctx: Context, rawConfig?: Partial<BotPluginConfig>): void {
                 const routines = await service.listRoutines(fire.botId);
                 await runner.runTask(
                   fire.botId,
-                  buildPanelTask(bot, goal, routines),
+                  buildPanelTask(bot, goal, routines, undefined, { trigger: 'goal' }),
                   { dryRun: false, trigger: 'goal' },
                 );
                 return;
@@ -999,7 +1034,7 @@ function applyInner(ctx: Context, rawConfig?: Partial<BotPluginConfig>): void {
         const goal = await service.getGoal(botId);
         const routines = await service.listRoutines(botId);
 
-        const task = buildPanelTask(bot, goal, routines, opts.task);
+        const task = buildPanelTask(bot, goal, routines, opts.task, { trigger: 'manual', dryRun: opts.dryRun });
         return runner.runTask(botId, task, {
           dryRun: opts.dryRun,
           trigger: 'manual',

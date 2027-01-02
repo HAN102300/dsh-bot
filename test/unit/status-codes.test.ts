@@ -26,6 +26,8 @@ const TABLE: Array<[string, number]> = [
   ['RUN_IN_PROGRESS', 409],
   ['DRY_RUN_BLOCKED', 409],
   ['BUDGET_EXCEEDED', 409],
+  ['NO_USABLE_TOOLS', 409],
+  ['CUA_REQUIRES_MANUAL', 409],
   ['SANDBOX_VIOLATION', 403],
   ['TOOL_LOOP_LIMIT', 500],
   ['INTERNAL', 500],

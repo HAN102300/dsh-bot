@@ -18,7 +18,12 @@ function usageFor(provider: string, model: string, input: number, output: number
 }
 function runnerWith(service: BotService, llm: any, fallbackAllowed = true) {
   return new RoutineRunner({
-    service, llm, tools: { has: () => false, call: async () => { throw new Error('not called'); } },
+    service, llm,
+    // v0.4.6：runTask 的「零工具空转不算成功」要求测试夹具提供可用宿主工具
+    tools: {
+      has: () => false, call: async () => { throw new Error('not called'); },
+      list: () => [{ name: 'read', description: 'read', parameters: { type: 'object', properties: {} } }],
+    },
     newId: (p) => p + '_' + Math.random().toString(16).slice(2, 8), nowIso: () => now,
     snapshotEnabled: false,
     resolveModelFallback: async (_bot: any, fb: any) => fallbackAllowed ? { provider: fb.provider, model: fb.model, reasoningEffort: fb.reasoningEffort } : null,

@@ -8,7 +8,7 @@ afterEach(async () => { await fsp.rm(root, { recursive: true, force: true }); })
 async function mkBot() { return service.create({ name: 'CUA测试', role: '测试电脑操作', model: { provider: 'deepseek', model: 'deepseek-flash', reasoningEffort: 'high' } }); }
 function fakeCtx(waitImpl: any, over: any = {}) {
  const info: any = { registrations: 0, prompts: [] as any[], cancelled: [] as any[], selectCalls: [] as any[] };
- const live = { model: { select: (sel: any) => { info.selectCalls.push(sel); } }, cancel: (reason: any, opts: any) => { info.cancelled.push({ reason, opts }); return Promise.resolve(); }, whenIdle: () => Promise.resolve(), session: { id: 's1' } };
+ const live = { model: { select: (sel: any) => { info.selectCalls.push(sel); } }, cancel: (reason: any, opts: any) => { info.cancelled.push({ reason, opts }); return Promise.resolve(); }, whenIdle: () => Promise.resolve(), session: { id: 's1', ...(over.snapshotEvents ? { snapshotEvents: over.snapshotEvents } : {}) } };
  const svcs: any = {
   agentPresets: { register: async (d: any) => { info.registrations++; info.definition = d; return async () => {}; }, resolve: async (id: string) => ({ id, broken: null }) },
   sessionController: { create: async (o: any) => { info.createArg = o; return { sessionId: 's1', agentPreset: 'dsh-bot-cua-v1' }; }, prompt: async (p: any, signal: any) => { info.prompts.push(p); return { accepted: true }; }, wait: waitImpl, cancel: async (x: any) => { info.cancelled.push({ session: x.sessionId }); return { accepted: true }; } },
@@ -141,4 +141,120 @@ describe('v0.4.3 CUA 状态判定只采信结构化错误码与最终文本', ()
   expect(statusFromOutput([{ type: 'assistant/message', text: 'CUA_RESULT: DONE' }] as any).stage).toBe('completed');
   expect(statusFromOutput([] as any).stage).toBe('failed');
  });
+});
+
+// ============================================================
+// v0.4.6 P0-A0：CUA 完成判定回归（宿主真实 wire 信封形状）
+// ============================================================
+describe('v0.4.6 P0-A0 CUA 完成判定：解包 wait 信封，只认最终 text 块', () => {
+  const wireAssistant = (seq: number, content: any[]) => ({
+    type: 'event',
+    event: { type: 'assistant/message', seq, time: 1790000000000 + seq, data: { turn: 1, step: 1, message: { role: 'assistant', content } } },
+  });
+  const wireTool = (seq: number, text: string, extra: any = {}) => ({
+    type: 'event',
+    event: { type: 'tool/result', seq, data: { turn: 1, step: 1, message: { role: 'tool', content: [{ type: 'text', text }], ...(extra.isError ? { isError: true } : {}) }, ...(extra.error ? { error: extra.error } : {}) } },
+  });
+
+  it('真实信封：最终 text 含 CUA_RESULT: DONE 时判 completed（2027-01-01 run_124fd27b 形状）', async () => {
+    const { statusFromOutput, normalizeWaitRecords } = await import('../../src/cua/coordinator.js');
+    const records = [
+      // 宿主 wait() 最新在前：seq150 是最终消息
+      wireAssistant(150, [
+        { type: 'reasoning', text: '需要写 CUA_RESULT: DONE 而不是 CUA_RESULT: NOT_DONE，最后一行为标记。' },
+        { type: 'text', text: '我已在已运行的 Google Chrome 浏览器地址栏中输入 `http://www.guozhivip.com/` 并按回车，确认“果汁导航”页面已打开。随后我已停手。\n\nCUA_RESULT: DONE' },
+      ]),
+      wireAssistant(139, [{ type: 'reasoning', text: 'press Enter' }, { type: 'tool-call', id: 'c1', name: 'cua_run_code', arguments: '{}' }]),
+    ];
+    expect(normalizeWaitRecords(records)[0].seq).toBe(150);
+    expect(statusFromOutput(records).stage).toBe('completed');
+    // 面向模型输出不得包含原文，只保存脱敏摘要
+    expect(statusFromOutput(records).note).not.toContain('果汁导航');
+  });
+
+  it('只认最终一条 assistant 文本：更早消息的 DONE 不能作证，最终无标记判 failed', async () => {
+    const { statusFromOutput } = await import('../../src/cua/coordinator.js');
+    const records = [
+      wireAssistant(120, [{ type: 'text', text: '中间汇报 CUA_RESULT: DONE' }]),
+      wireAssistant(150, [{ type: 'text', text: '任务做完了，但没有按要求写标记。' }]),
+    ];
+    expect(statusFromOutput(records).stage).toBe('failed');
+  });
+
+  it('最终 text 含 NOT_DONE 时失败，即使 reasoning 里出现过 DONE；只有 reasoning 提标记不算完成', async () => {
+    const { statusFromOutput } = await import('../../src/cua/coordinator.js');
+    expect(statusFromOutput([
+      wireAssistant(90, [{ type: 'reasoning', text: '应该写 CUA_RESULT: DONE' }, { type: 'text', text: '应用未运行。\nCUA_RESULT: NOT_DONE: 应用未运行' }]),
+    ]).stage).toBe('failed');
+    expect(statusFromOutput([
+      wireAssistant(90, [{ type: 'reasoning', text: '最后要写 CUA_RESULT: DONE' }]),
+    ]).stage).toBe('failed');
+  });
+
+  it('乱序记录按最高 seq 取最终 text；旧扁平形态继续兼容', async () => {
+    const { statusFromOutput } = await import('../../src/cua/coordinator.js');
+    const records = [
+      wireAssistant(90, [{ type: 'text', text: 'CUA_RESULT: NOT_DONE: 旧步骤' }]),
+      wireAssistant(150, [{ type: 'text', text: '完成\nCUA_RESULT: DONE' }]),
+    ];
+    expect(statusFromOutput(records).stage).toBe('completed');
+    expect(statusFromOutput([{ type: 'assistant/message', text: 'CUA_RESULT: DONE' }] as any).stage).toBe('completed');
+  });
+
+  it('结构化工具错误码仍可判 denied / timed_out / stopped；普通 isError（CODE_RUN_FAILED）不会误判为授权拒绝', async () => {
+    const { statusFromOutput } = await import('../../src/cua/coordinator.js');
+    const notDone = wireAssistant(150, [{ type: 'text', text: '没有权限操作。\nCUA_RESULT: NOT_DONE: 被拒绝' }]);
+    const deniedTool = wireTool(91, 'Error: APP_ACCESS_DENIED: 用户拒绝', { isError: true, error: { name: 'CuaError', code: 'APP_ACCESS_DENIED' } });
+    expect(statusFromOutput([notDone, deniedTool]).stage).toBe('denied');
+    expect(statusFromOutput([notDone, wireTool(92, '', { error: { code: 'SYSTEM_INPUT_APPROVAL_TIMED_OUT' } })]).stage).toBe('timed_out');
+    expect(statusFromOutput([notDone, wireTool(93, 'Error: ABORTCancelled', { isError: true })]).stage).toBe('stopped');
+    // CUA 执行中模型摸索 API 的普通报错不改变最终文本判定
+    const done = wireAssistant(150, [{ type: 'text', text: '完成\nCUA_RESULT: DONE' }]);
+    expect(statusFromOutput([done, wireTool(46, 'TypeError: x is not a function', { isError: true, error: { name: 'CodeRunFailedError', code: 'CODE_RUN_FAILED' } })]).stage).toBe('completed');
+  });
+
+  it('走真实宿主返回形状（fakeCtx.wait → SessionWaitOutput 信封）：成功记 success，不从正文抄录原文', async () => {
+    const bot = await service.update((await mkBot()).id, { capabilities: { allowShell: false, allowNetwork: true, allowWriteOutsideWorkspace: false, allowComputerUse: true, allowedTools: ['cua'] } });
+    const waitImpl = async () => ({
+      reason: 'idle',
+      state: { cursor: 151, active: true, running: false, queue: null, pendingInput: [] },
+      output: {
+        truncated: false,
+        records: [wireAssistant(150, [
+          { type: 'reasoning', text: '最终最后一行 CUA_RESULT: DONE' },
+          { type: 'text', text: '已按目标在 Chrome 地址栏输入并确认页面打开，随后停手。\n\nCUA_RESULT: DONE' },
+        ])],
+      },
+    });
+    const { ctx } = fakeCtx(waitImpl);
+    const c = new CuaCoordinator({ ctx, service, newId: (p) => p + '_wire' });
+    const s = await c.start(bot.id);
+    expect(s.ok).toBe(true);
+    expect((await c.focusReady(s.runId!, 's1')).ok).toBe(true);
+    const rec = await waitRun(bot.id, s.runId!);
+    expect(rec.status).toBe('success');
+    expect(rec.cua?.status).toBe('completed');
+    expect(rec.error).toBeUndefined();
+    expect(JSON.stringify(rec)).not.toContain('果汁');
+  });
+
+  it('会话快照里的 tool/result 结构化错误可判 denied（output.records 本身只有 assistant/message）', async () => {
+    const bot = await service.update((await mkBot()).id, { capabilities: { allowShell: false, allowNetwork: true, allowWriteOutsideWorkspace: false, allowComputerUse: true, allowedTools: ['cua'] } });
+    const waitImpl = async () => ({
+      reason: 'idle',
+      state: { cursor: 151, active: true, running: false, queue: null, pendingInput: [] },
+      output: { truncated: false, records: [wireAssistant(150, [{ type: 'text', text: '用户拒绝了授权，无法继续。\nCUA_RESULT: NOT_DONE: 被拒绝' }])] },
+    });
+    const snapshotEvents = () => [
+      { type: 'tool/result', seq: 91, data: { error: { name: 'CuaError', code: 'APP_ACCESS_DENIED' }, message: { role: 'tool', isError: true, content: [{ type: 'text', text: 'APP_ACCESS_DENIED' }] } } },
+    ];
+    const { ctx } = fakeCtx(waitImpl, { snapshotEvents });
+    const c = new CuaCoordinator({ ctx, service, newId: (p) => p + '_deny' });
+    const s = await c.start(bot.id);
+    expect((await c.focusReady(s.runId!, 's1')).ok).toBe(true);
+    const rec = await waitRun(bot.id, s.runId!);
+    expect(rec.status).toBe('failed');
+    expect(rec.error?.code).toBe('CUA_DENIED');
+    expect(rec.cua?.status).toBe('denied');
+  });
 });

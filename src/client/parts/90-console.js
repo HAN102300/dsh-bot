@@ -101,14 +101,15 @@
             if (j?.ok) {
               const st = j.value?.status;
               const errMsg = j.value?.error?.message;
+              const autoNote = j?.notice ? String(j.notice) : '';
               if (st === 'failed' || st === 'budget_exceeded') {
-                return { error: '执行失败（' + st + '）' + (errMsg ? '：' + errMsg : '') };
+                return { error: '执行失败（' + st + '）' + (errMsg ? '：' + errMsg : '') + (autoNote ? '；' + autoNote : '') };
               }
               if (st === 'partial') {
                 const blocked = (j.value?.steps || []).filter((s) => s.blocked).length;
-                return { notice: '执行部分完成' + (blocked ? '，' + blocked + ' 步被跳过' : '') };
+                return { notice: '执行部分完成' + (blocked ? '，' + blocked + ' 步被跳过' : '') + (autoNote ? '；' + autoNote : '') };
               }
-              return { notice: '执行完成', value: j.value };
+              return { notice: '执行完成' + (autoNote ? '；' + autoNote : ''), value: j.value };
             }
             if (j?.code === 'PRECHECK_FAILED') return { error: j.message };
           } else if (kind === 'snapshot') {
@@ -145,8 +146,9 @@
               description: extra?.description,
               goalType: extra?.goalType,
               cadence: extra?.cadence,
+              ...(extra?.replace === true ? { replace: true } : {}),
             });
-            if (j?.ok) return { notice: '目标已设定' };
+            if (j?.ok) return { notice: extra?.replace === true ? '目标已更新，旧目标已归档' : '目标已设定' };
           } else if (kind === 'botCreate') {
             j = await cpost('/bot/create', {
               name: extra?.name,
@@ -567,6 +569,12 @@
             goal.status === 'achieved' ? 'ok' :
             goal.status === 'abandoned' ? 'muted' : 'brand';
           const goalIsStanding = goal.type === 'standing';
+          const goalLive = goal.status !== 'achieved' && goal.status !== 'abandoned';
+          const openEditGoal = () => onForm({
+            kind: 'goal', botId: bot.id, botName: bot.name, replace: goalLive,
+            // 回填当前目标，避免「调整」打开一个空表单、保存时又报「已经在守」
+            prefill: { goal: goal.description, goalType: goal.type, cadence: goal.cadence ?? '' },
+          });
           const lastRun = detail?.runs?.[0];
           const hasNew = lastRun?.goalAssessment?.hasNewSituation === true;
           const sinceDays = goal.createdAt && Number.isFinite(Date.parse(goal.createdAt))
@@ -582,9 +590,12 @@
             null,
             h(CCardHead, {
               title: '目标',
-              right: h(CLink, {
-                onClick: () => onForm({ kind: 'goal', botId: bot.id, botName: bot.name }),
-              }, '调整'),
+              right: h('span', { style: { display: 'flex', alignItems: 'center', gap: 12 } },
+                h(CLink, { onClick: openEditGoal }, goalLive ? '调整' : '设新目标'),
+                goalLive
+                  ? h(CLink, { onClick: () => onForm({ kind: 'giveup', botId: bot.id, botName: bot.name }) }, '放弃…')
+                  : null,
+              ),
             }),
             h(
               'div',
@@ -654,7 +665,7 @@
             }),
             h(
               'div',
-              { className: NS + '-c-card-body tight' },
+              { className: NS + '-c-card-body tight ' + NS + '-c-runs' },
               total === 0
                 ? h(
                     'div',
@@ -678,7 +689,7 @@
                         }),
                         h('span', { className: 'st' + (r.status === 'success' ? '' : ' err') }, statusText(r.status)),
                         h('span', { className: 'wh num' }, cWhen(r.startedAt) + ' · ' + cTriggerText(r.trigger)),
-                        h('span', { className: 'cs num' }, fmtCost(r.usage)),
+                        h('span', { className: 'cs num', title: fmtCost(r.usage) }, fmtCostShort(r.usage)),
                         h('span', { className: 'id' }, '#' + String(r.id).slice(0, 12)),
                         h('span', { className: 'cv' }, h(IconChevron, { size: 12 })),
                       ),
@@ -2170,7 +2181,7 @@
                         h('span', { className: 'st' + (r.status === 'success' ? '' : ' err') }, statusText(r.status)),
                         h('span', { className: 'wh num' }, cWhen(r.startedAt) + ' · ' + cTriggerText(r.trigger)),
                         h('span', { style: { color: 'var(--dsw-alias-label-secondary)' } }, r.botName),
-                        h('span', { className: 'cs num' }, fmtCost(r.usage)),
+                        h('span', { className: 'cs num', title: fmtCost(r.usage) }, fmtCostShort(r.usage)),
                         h('span', { className: 'id' }, '#' + String(r.id).slice(0, 8)),
                         h(
                           'span',

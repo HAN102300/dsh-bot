@@ -869,11 +869,19 @@ body[data-ds-dark-theme] .${NS}-c-toast {
   font-size: 12px; line-height: 18px; color: var(--c-l2);
 }
 .${NS}-c-run:first-of-type { border-top: 0; }
-.${NS}-c-run .st { color: var(--c-l1); font-weight: 500; }
+.${NS}-c-run .st { color: var(--c-l1); font-weight: 500; white-space: nowrap; }
 .${NS}-c-run .st.err { color: var(--c-err); }
-.${NS}-c-run .wh { color: var(--c-l3); }
-.${NS}-c-run .cs { color: var(--c-l2); }
-.${NS}-c-run .id { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; color: var(--c-l4); }
+/* 时间列占 1fr：不换行；空间不足时省略而不是被右侧超长费用挤成逐字竖排 */
+.${NS}-c-run .wh { color: var(--c-l3); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* 费用列是 auto 轨道：未知费用的 costNote 可能是一整句话，必须限宽+省略；完整内容在 title。
+   默认 116px 保证「最近运行」在窄面板下先保住时间列；宽面板由下面的容器查询放宽。 */
+.${NS}-c-run .cs { color: var(--c-l2); min-width: 0; max-width: 116px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* 运行卡容器：只有包在 .c-runs 里的列表才随卡片实际宽度放宽费用列（不依赖视口宽度） */
+.${NS}-c-runs { container-type: inline-size; }
+@container (min-width: 501px) {
+  .${NS}-c-run .cs { max-width: 190px; }
+}
+.${NS}-c-run .id { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; color: var(--c-l4); white-space: nowrap; }
 .${NS}-c-run .cv { color: var(--c-l4); display: flex; }
 
 /* ============================================================
@@ -1534,7 +1542,6 @@ select.${NS}-c-input { appearance: auto; }
 `;
   document.head.appendChild(el);
 }
-
 // ============================================================
 // 状态上报
 // ============================================================
@@ -1680,6 +1687,13 @@ window.__ModuleLoader__.load({
           return fmtCny(c);
         };
 
+        // 列表行用的紧凑成本：完整原因（costNote）可能是一整句话，只放 title / 详情里，
+        // 行内显示「未知」即可——否则会把同一行的状态与时间挤到逐字换行。
+        const fmtCostShort = (usage) => {
+          const full = fmtCost(usage);
+          return full.startsWith('未知（') ? '未知' : full;
+        };
+
         const fmtAgo = (iso) => {
           if (!iso) return '从未';
           const ms = Date.now() - Date.parse(iso);
@@ -1727,7 +1741,6 @@ window.__ModuleLoader__.load({
                   : LABEL_3;
 
         const goalTypeText = (t) => (t === 'standing' ? '常驻守护' : '一次性');
-
         // ---------- 通用按钮 ----------
         function Btn({ children, onClick, kind = 'ghost', disabled, title, icon }) {
           return h(
@@ -1820,7 +1833,8 @@ window.__ModuleLoader__.load({
           const [role, setRole] = React.useState(prefill.role ?? '');
           const [goal, setGoal] = React.useState(prefill.goal ?? '');
           const [note, setNote] = React.useState('');
-          const [desc, setDesc] = React.useState('');
+          // 「调整」目标时回填当前描述；新建时 prefill.goal 为空。
+          const [desc, setDesc] = React.useState(prefill.goal ?? '');
           const [type, setType] = React.useState(prefill.goalType ?? 'one-shot');
           // ⭐ 执行节奏：这一栏决定「持续任务」会不会真的自动跑
           const [cadence, setCadence] = React.useState(prefill.cadence ?? '');
@@ -1875,6 +1889,7 @@ window.__ModuleLoader__.load({
                 description: desc.trim(),
                 goalType: type,
                 cadence: resolvedCadence(),
+                ...(form.replace === true ? { replace: true } : {}),
               });
             } else if (form.kind === 'unblock') {
               onSubmit('goalUnblock', { note: note.trim() });
@@ -1902,7 +1917,9 @@ window.__ModuleLoader__.load({
 
           const title =
             form.kind === 'goal'
-              ? `给「${form.botName}」设目标`
+              ? form.replace === true
+                ? `调整「${form.botName}」的目标`
+                : `给「${form.botName}」设目标`
               : form.kind === 'unblock'
                 ? '你是怎么解决的？（可选，会记进目标进展）'
                 : form.kind === 'giveup'
@@ -1970,6 +1987,14 @@ window.__ModuleLoader__.load({
                   onEnter: submit,
                   autoFocus: form.kind === 'goal',
                 })
+              : null,
+
+            form.kind === 'goal' && form.replace === true
+              ? h(
+                  'div',
+                  { style: { fontSize: 11, lineHeight: '18px', color: LABEL_3, marginTop: 6 } },
+                  '保存后会归档当前目标（可在目标史里查看），新目标从现在开始生效。',
+                )
               : null,
 
             form.kind === 'reject' ||
@@ -2232,7 +2257,7 @@ window.__ModuleLoader__.load({
               h(
                 Btn,
                 { kind: 'primary', onClick: submit, disabled: busy },
-                form.kind === 'reject' ? '驳回' : '确定',
+                form.kind === 'reject' ? '驳回' : form.kind === 'goal' && form.replace === true ? '保存并替换' : '确定',
               ),
             ),
           );
@@ -2327,7 +2352,6 @@ window.__ModuleLoader__.load({
             children,
           );
         }
-
         // ============================================================
         // 设置页
         //
@@ -2708,6 +2732,7 @@ window.__ModuleLoader__.load({
                 ),
                 run.snapshotId ? h('div', { style: { fontSize: 11, color: LABEL_3, marginTop: 8 } }, '执行前快照：' + run.snapshotId) : null,
                 run.modelFallback ? h('div', { style: { fontSize: 11, color: WARN, padding: '6px 8px', borderRadius: R_SM, background: BG_L3, marginTop: 8 } }, '⚠ ' + run.modelFallback) : null,
+                run.modelSwitch ? h('div', { style: { fontSize: 11, color: WARN, padding: '6px 8px', borderRadius: R_SM, background: BG_L3, marginTop: 8 } }, '⚠ ' + run.modelSwitch) : null,
                 stepList.some((x) => x.args && x.args.modelFallbackUsed === true) ? h('div', { style: { fontSize: 11, color: WARN, padding: '6px 8px', borderRadius: R_SM, background: BG_L3, marginTop: 8 } }, '⚠ 主模型运行中失败，已由备用模型接管一次；这是真实调用，费用按各自模型合并。') : null,
                 run.error ? h('div', { style: { fontSize: 11, color: ERR, padding: '6px 8px', borderRadius: R_SM, background: BG_L3, marginTop: 8 } }, run.error.code + ': ' + run.error.message) : null,
 
@@ -3415,14 +3440,15 @@ window.__ModuleLoader__.load({
             if (j?.ok) {
               const st = j.value?.status;
               const errMsg = j.value?.error?.message;
+              const autoNote = j?.notice ? String(j.notice) : '';
               if (st === 'failed' || st === 'budget_exceeded') {
-                return { error: '执行失败（' + st + '）' + (errMsg ? '：' + errMsg : '') };
+                return { error: '执行失败（' + st + '）' + (errMsg ? '：' + errMsg : '') + (autoNote ? '；' + autoNote : '') };
               }
               if (st === 'partial') {
                 const blocked = (j.value?.steps || []).filter((s) => s.blocked).length;
-                return { notice: '执行部分完成' + (blocked ? '，' + blocked + ' 步被跳过' : '') };
+                return { notice: '执行部分完成' + (blocked ? '，' + blocked + ' 步被跳过' : '') + (autoNote ? '；' + autoNote : '') };
               }
-              return { notice: '执行完成', value: j.value };
+              return { notice: '执行完成' + (autoNote ? '；' + autoNote : ''), value: j.value };
             }
             if (j?.code === 'PRECHECK_FAILED') return { error: j.message };
           } else if (kind === 'snapshot') {
@@ -3459,8 +3485,9 @@ window.__ModuleLoader__.load({
               description: extra?.description,
               goalType: extra?.goalType,
               cadence: extra?.cadence,
+              ...(extra?.replace === true ? { replace: true } : {}),
             });
-            if (j?.ok) return { notice: '目标已设定' };
+            if (j?.ok) return { notice: extra?.replace === true ? '目标已更新，旧目标已归档' : '目标已设定' };
           } else if (kind === 'botCreate') {
             j = await cpost('/bot/create', {
               name: extra?.name,
@@ -3881,6 +3908,12 @@ window.__ModuleLoader__.load({
             goal.status === 'achieved' ? 'ok' :
             goal.status === 'abandoned' ? 'muted' : 'brand';
           const goalIsStanding = goal.type === 'standing';
+          const goalLive = goal.status !== 'achieved' && goal.status !== 'abandoned';
+          const openEditGoal = () => onForm({
+            kind: 'goal', botId: bot.id, botName: bot.name, replace: goalLive,
+            // 回填当前目标，避免「调整」打开一个空表单、保存时又报「已经在守」
+            prefill: { goal: goal.description, goalType: goal.type, cadence: goal.cadence ?? '' },
+          });
           const lastRun = detail?.runs?.[0];
           const hasNew = lastRun?.goalAssessment?.hasNewSituation === true;
           const sinceDays = goal.createdAt && Number.isFinite(Date.parse(goal.createdAt))
@@ -3896,9 +3929,12 @@ window.__ModuleLoader__.load({
             null,
             h(CCardHead, {
               title: '目标',
-              right: h(CLink, {
-                onClick: () => onForm({ kind: 'goal', botId: bot.id, botName: bot.name }),
-              }, '调整'),
+              right: h('span', { style: { display: 'flex', alignItems: 'center', gap: 12 } },
+                h(CLink, { onClick: openEditGoal }, goalLive ? '调整' : '设新目标'),
+                goalLive
+                  ? h(CLink, { onClick: () => onForm({ kind: 'giveup', botId: bot.id, botName: bot.name }) }, '放弃…')
+                  : null,
+              ),
             }),
             h(
               'div',
@@ -3968,7 +4004,7 @@ window.__ModuleLoader__.load({
             }),
             h(
               'div',
-              { className: NS + '-c-card-body tight' },
+              { className: NS + '-c-card-body tight ' + NS + '-c-runs' },
               total === 0
                 ? h(
                     'div',
@@ -3992,7 +4028,7 @@ window.__ModuleLoader__.load({
                         }),
                         h('span', { className: 'st' + (r.status === 'success' ? '' : ' err') }, statusText(r.status)),
                         h('span', { className: 'wh num' }, cWhen(r.startedAt) + ' · ' + cTriggerText(r.trigger)),
-                        h('span', { className: 'cs num' }, fmtCost(r.usage)),
+                        h('span', { className: 'cs num', title: fmtCost(r.usage) }, fmtCostShort(r.usage)),
                         h('span', { className: 'id' }, '#' + String(r.id).slice(0, 12)),
                         h('span', { className: 'cv' }, h(IconChevron, { size: 12 })),
                       ),
@@ -5484,7 +5520,7 @@ window.__ModuleLoader__.load({
                         h('span', { className: 'st' + (r.status === 'success' ? '' : ' err') }, statusText(r.status)),
                         h('span', { className: 'wh num' }, cWhen(r.startedAt) + ' · ' + cTriggerText(r.trigger)),
                         h('span', { style: { color: 'var(--dsw-alias-label-secondary)' } }, r.botName),
-                        h('span', { className: 'cs num' }, fmtCost(r.usage)),
+                        h('span', { className: 'cs num', title: fmtCost(r.usage) }, fmtCostShort(r.usage)),
                         h('span', { className: 'id' }, '#' + String(r.id).slice(0, 8)),
                         h(
                           'span',
@@ -7700,6 +7736,10 @@ window.__ModuleLoader__.load({
           if (routes) flags.push('路由 ' + routes[1]);
           if (flags.length) hostLine += '（' + flags.join(' · ') + '）';
           out.push(hostLine);
+          if (env.cuaPresetMode) {
+            out.push('- CUA 预设：' + clean(env.cuaPresetVersion || 'v1', 16) + ' · ' + clean(env.cuaPresetMode, 24) +
+              (typeof env.toolCuaDetected === 'boolean' ? ' · tool-cua ' + (env.toolCuaDetected ? '已探测' : '未探测') : ''));
+          }
           const client = byId.client;
           out.push('- 客户端面板：' + (client ? levelText(client.level) : '未探测'));
           const crash = byId.crash;

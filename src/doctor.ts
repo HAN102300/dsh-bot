@@ -43,6 +43,10 @@ export interface DoctorReport {
     loadedAt?: string;
     expectedTools?: number;
     registeredCount?: number;
+    /** v0.4.6 P0-C：CUA 预设挂载模式（legacy-auto / tool-cua）与是否探测到 tool-cua */
+    cuaPresetVersion?: string;
+    cuaPresetMode?: string;
+    toolCuaDetected?: boolean;
   };
 }
 
@@ -89,6 +93,9 @@ export async function buildDoctorReport(input: DoctorInput): Promise<DoctorRepor
       loadedAt: j?.loadedAt ? String(j.loadedAt) : undefined,
       expectedTools: input.expectedTools,
       registeredCount: j?.registeredCount != null ? Number(j.registeredCount) : undefined,
+      ...(j?.cuaPresetVersion ? { cuaPresetVersion: String(j.cuaPresetVersion) } : {}),
+      ...(j?.cuaPresetMode ? { cuaPresetMode: String(j.cuaPresetMode) } : {}),
+      ...(typeof j?.toolCuaDetected === 'boolean' ? { toolCuaDetected: j.toolCuaDetected } : {}),
     };
   })();
 
@@ -218,6 +225,10 @@ export async function buildDoctorReport(input: DoctorInput): Promise<DoctorRepor
     ...checks.map(
       (c) => `[${LEVEL_LABEL[c.level]}] ${c.title}：${c.detail}` + (c.hint ? `\n        下一步：${c.hint}` : ''),
     ),
+    ...(envInfo.cuaPresetMode
+      ? [`CUA 预设：${envInfo.cuaPresetVersion ?? 'v1'} · ${envInfo.cuaPresetMode}` +
+          (typeof envInfo.toolCuaDetected === 'boolean' ? ` · tool-cua ${envInfo.toolCuaDetected ? '已探测' : '未探测'}` : '')]
+      : []),
     firstBad
       ? `\n结论：先处理「${firstBad.title}」——${firstBad.hint ?? '见上'}`
       : '\n结论：四层都正常。',

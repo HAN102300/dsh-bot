@@ -510,11 +510,19 @@ body[data-ds-dark-theme] .${NS}-c-toast {
   font-size: 12px; line-height: 18px; color: var(--c-l2);
 }
 .${NS}-c-run:first-of-type { border-top: 0; }
-.${NS}-c-run .st { color: var(--c-l1); font-weight: 500; }
+.${NS}-c-run .st { color: var(--c-l1); font-weight: 500; white-space: nowrap; }
 .${NS}-c-run .st.err { color: var(--c-err); }
-.${NS}-c-run .wh { color: var(--c-l3); }
-.${NS}-c-run .cs { color: var(--c-l2); }
-.${NS}-c-run .id { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; color: var(--c-l4); }
+/* 时间列占 1fr：不换行；空间不足时省略而不是被右侧超长费用挤成逐字竖排 */
+.${NS}-c-run .wh { color: var(--c-l3); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* 费用列是 auto 轨道：未知费用的 costNote 可能是一整句话，必须限宽+省略；完整内容在 title。
+   默认 116px 保证「最近运行」在窄面板下先保住时间列；宽面板由下面的容器查询放宽。 */
+.${NS}-c-run .cs { color: var(--c-l2); min-width: 0; max-width: 116px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* 运行卡容器：只有包在 .c-runs 里的列表才随卡片实际宽度放宽费用列（不依赖视口宽度） */
+.${NS}-c-runs { container-type: inline-size; }
+@container (min-width: 501px) {
+  .${NS}-c-run .cs { max-width: 190px; }
+}
+.${NS}-c-run .id { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; color: var(--c-l4); white-space: nowrap; }
 .${NS}-c-run .cv { color: var(--c-l4); display: flex; }
 
 /* ============================================================
@@ -1175,4 +1183,3 @@ select.${NS}-c-input { appearance: auto; }
 `;
   document.head.appendChild(el);
 }
-

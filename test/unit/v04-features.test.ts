@@ -525,3 +525,62 @@ describe('issue #9 · modelFallback 配置与配方', () => {
     expect(bad.status).toBe(400); expect(String(bad.body.message)).toContain('不能与主模型相同');
   });
 });
+
+// 2026-12-31 实测：「调整」保存时后端报「已经在守…先处理掉它再设新目标」，而 active 目标没有可点的放弃入口 → 死胡同。
+describe('目标调整：替换当前目标并归档旧目标', () => {
+  it('不带 replace 仍拒绝并指路；带 replace 时旧目标归档为 abandoned，新目标成为当前目标', async () => {
+    const bot = await service.create({ name: '目标调整', role: '测试' });
+    const first = await call('POST', '/_dsh-bot/goal/set', {
+      botId: bot.id, description: '旧目标：整理下载文件夹', goalType: 'one-shot',
+    });
+    expect(first.status).toBe(200);
+    const oldGoal = await service.getGoal(bot.id);
+    expect(oldGoal?.description).toContain('旧目标');
+
+    // 旧 UI 直接保存：没有 replace → 拒绝，但消息要告诉用户「调整」就是替换
+    const rejected = await call('POST', '/_dsh-bot/goal/set', {
+      botId: bot.id, description: '新目标：打开网站', goalType: 'one-shot',
+    });
+    expect(rejected.status).toBe(409);
+    expect(rejected.body.code).toBe('GOAL_ALREADY_EXISTS');
+    expect(String(rejected.body.message)).toContain('调整');
+    expect((await service.getGoal(bot.id))?.id).toBe(oldGoal?.id);
+
+    // 非法参数的替换不得动旧目标
+    const invalid = await call('POST', '/_dsh-bot/goal/set', {
+      botId: bot.id, description: '新目标', goalType: 'one-shot', cadence: '0 9 * * *', replace: true,
+    });
+    expect(invalid.status).toBe(400);
+    expect((await service.getGoal(bot.id))?.id).toBe(oldGoal?.id);
+    expect(await service.listGoalArchives(bot.id)).toHaveLength(0);
+
+    // 正规替换：旧目标按「被替换」归档，新目标成为唯一当前目标
+    const replaced = await call('POST', '/_dsh-bot/goal/set', {
+      botId: bot.id, description: '新目标：打开网站', goalType: 'one-shot', replace: true,
+    });
+    expect(replaced.status).toBe(200);
+    const now = await service.getGoal(bot.id);
+    expect(now?.description).toBe('新目标：打开网站');
+    expect(now?.status).toBe('active');
+    expect(now?.id).not.toBe(oldGoal?.id);
+    const archives = await service.listGoalArchives(bot.id);
+    expect(archives).toHaveLength(1);
+    expect(archives[0].id).toBe(oldGoal?.id);
+    expect(archives[0].status).toBe('abandoned');
+    expect(archives[0].outcome).toContain('被新目标替换');
+  });
+
+  it('终态目标（已达成/已放弃）仍可直接设新目标，无需 replace；放弃入口对进行中的目标可用', async () => {
+    const bot = await service.create({ name: '终态目标', role: '测试' });
+    await call('POST', '/_dsh-bot/goal/set', { botId: bot.id, description: '第一版', goalType: 'one-shot' });
+    // 走 /goal/giveup：active 目标也必须能处理掉（不再只有 blocked 才有放弃入口）
+    const gaveUp = await call('POST', '/_dsh-bot/goal/giveup', { botId: bot.id, note: '方向改了' });
+    expect(gaveUp.status).toBe(200);
+    expect(await service.getGoal(bot.id)).toBeUndefined();
+    expect((await service.listGoalArchives(bot.id)).length).toBe(1);
+
+    const next = await call('POST', '/_dsh-bot/goal/set', { botId: bot.id, description: '第二版', goalType: 'one-shot' });
+    expect(next.status).toBe(200);
+    expect((await service.getGoal(bot.id))?.description).toBe('第二版');
+  });
+});
