@@ -956,7 +956,7 @@ console.log(
       ...bot,
       model: { provider: 'deepseek-account', model: 'deepseek-flash' },
       budget: { dailyCny: 5, monthlyCny: 100, onExceed: 'stop' },
-      workspace: 'C:/Users/zifeng/.dsh/bot/bots/bot_x/workspace',
+      workspace: 'C:/Users/<user>/.dsh/bot/bots/bot_x/workspace',
       systemPromptExtra: '只用两个数据源',
     };
     const detail = {

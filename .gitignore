@@ -10,6 +10,7 @@ docs/BACKLOG*.md
 docs/RELEASES*.md
 docs/PLAN*.md
 docs/archive/
+docs/research/
 *.bundle
 *.tgz
 RELEASE-NOTES*
@@ -20,3 +21,26 @@ data/
 
 # README 预览产物
 dev/visuals/.preview/
+
+# 本地环境、临时文件、编辑器产物与密钥（防御性忽略）
+.env
+.env.*
+!.env.example
+*.log
+npm-debug.log*
+pnpm-debug.log*
+.DS_Store
+Thumbs.db
+Desktop.ini
+.idea/
+.vscode/
+coverage/
+.nyc_output/
+*.bak
+*.orig
+*.rej
+*.local
+*.pem
+*.key
+*.p12
+*.pfx

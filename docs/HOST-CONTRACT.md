@@ -115,7 +115,7 @@
 
 ### rc.1 真机记录（2026-12-27，Windows 桌面端）
 
-**环境**：用户本机 DeepSeek Harness 桌面端 0.4.0-rc.1；profile 以 `link:D:/dsh-working/dsh-bot` 链接到工作区 main（dsh-bot 0.4.2 + 已放宽 `engines.dsh` 至 `>=0.2.0-0 <0.5.0-0` 的源码构建；此范围当时尚未发布到 npm，见 `docs/releases/v0.4.3.md`）。
+**环境**：用户本机 DeepSeek Harness 桌面端 0.4.0-rc.1；profile 以 `link:<workspace>/dsh-bot` 链接到工作区 main（dsh-bot 0.4.2 + 已放宽 `engines.dsh` 至 `>=0.2.0-0 <0.5.0-0` 的源码构建；此范围当时尚未发布到 npm，见 `docs/releases/v0.4.3.md`）。
 
 - **版本门禁**：宿主 `semver.satisfies('0.4.0-rc.1', '>=0.2.0-0 <0.4.0-0', {includePrerelease:true}) === false`，旧范围被拒；`>=0.2.0-0 <0.5.0-0` 通过。市场（dshmarket `deriveHostCompatibility`）对旧范围判 `incompatible`、对新范围判 `compatible`。
 - **加载**：`.plugin-loaded.json` 显示 pluginVersion 0.4.2、registeredCount 25、registerErrors []、llmReady true、apiRoutes 41、effectStarted true。
@@ -178,7 +178,7 @@
 
 ## 0.3.0-rc.3 审计（2026-12-17）
 
-**实测基线**：DSH `0.3.0-rc.3` 桌面端（Windows）；dsh-bot `0.3.15`（本地 `link:D:\dsh-working\dsh-bot`，bundle 与插件行均 active）；Node `v24.22.3`。
+**实测基线**：DSH `0.3.0-rc.3` 桌面端（Windows）；dsh-bot `0.3.15`（本地 `link:<workspace>\dsh-bot`，bundle 与插件行均 active）；Node `v24.22.3`。
 
 ### 版本与加载
 

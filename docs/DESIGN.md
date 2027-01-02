@@ -62,4 +62,4 @@ dsh-bot 是 DeepSeek Harness 的本地常驻 AI 队友插件：在 DSH 中提供
 - 文档及发布：面向用户用「怎么开始/为什么不行/怎么停」，实现细节放工程文档；竞品事实带核验日与来源，过期 mock/旧计划不进工作树/安装包。
 
 ## 7. 相关文档
-[ROADMAP](./ROADMAP.md) · [BACKLOG](./BACKLOG.md) · [RELEASES](./RELEASES.md) · [PLAN v0.4.2](./PLAN-v0.4.2.md) · [PLAN v0.4.1](./PLAN-v0.4.1.md) · [市场调研 2026-12-20](./research/2026-12-20-automation-agent-landscape.md) · [POSITIONING](./POSITIONING.md) · [HOST-CONTRACT](./HOST-CONTRACT.md) · [TOOLS](./TOOLS.md) · [LESSONS](./LESSONS.md)
+[POSITIONING](./POSITIONING.md) · [HOST-CONTRACT](./HOST-CONTRACT.md) · [TOOLS](./TOOLS.md) · [LESSONS](./LESSONS.md)
